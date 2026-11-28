@@ -16,7 +16,7 @@ Nib now remembers the settings of every file, so a half-finished drawing continu
   then, so a half-finished drawing continues with the next colour; **Plot everything again**
   starts over. Stored in `file_memory.json`.
 - New README screenshots: a four-colour CMYK portrait (56,000 lines) placed on A4.
-- Colour layers whose name already contains the colour code (e.g. “1 Yellow (#f5d000)” from Linedraw) don't show it twice.
+- Colour layers whose name already contains the colour code (e.g. “1 Yellow (#f5d000)” from the drawing software) don't show it twice.
 
 ## 1.3.1 – 2026-11-25
 A small fix for 1.3.0.
