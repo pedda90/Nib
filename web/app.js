@@ -400,7 +400,7 @@ let docVersion = 0;
 const viewOff = new Set();     // colours hidden in the preview only (while plotting)
 const mkCanvas = () => document.createElement("canvas");
 const LC = new Map();          // layer id -> { base, vs, dn, td, hasTd, mark }
-const lc = { cv: mkCanvas(), key: "", vs: "", sharpen: false, cur: null,
+const lc = { cv: mkCanvas(), ci: mkCanvas(), ciKey: "", others: [], key: "", vs: "", sharpen: false, cur: null,
   s: 1, ox: 0, oy: 0, px: 0, py: 0, timer: 0 };
 const jobShown = () => job && job.layer_ids && (jobActive() || (["aborted", "done"].includes(job.state) && !startSel));
 // progress mark of the shown plot: layer in progress (-1 = all done) and path
@@ -511,18 +511,23 @@ function ensureCache(d) {
   // composite: the sheet (paper colour + grid) with all colours except the one in progress
   // inked onto it – first the faded preview of what is still to come, then what is done.
   // Outside the sheet it stays transparent (ink that sticks out shows on the table).
-  const c = prepCanvas(lc.cv, d);
-  drawSheet(c, lc.s, lc.ox, lc.oy);
+  lc.others = want.filter(([l]) => l.id !== curId).map(([l]) => l);
+  lc.travel = showTravel;
+  composeInk(prepCanvas(lc.cv, d), true);
+  lc.key = key; lc.cur = want.some(([l]) => l.id === curId) ? curId : null;
+}
+// ink the cached colours onto c – with the sheet underneath, or on transparent (used while
+// the design is dragged: then the ink moves but the sheet has to stay where it is)
+function composeInk(c, withSheet) {
+  if (withSheet) drawSheet(c, lc.s, lc.ox, lc.oy);
   c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
-  const others = want.filter(([l]) => l.id !== curId);
-  for (const [l] of others) { const e = LC.get(l.id); if (e.hasTd) inkImage(c, e.td, 0.18, inkOpacity(l.color)); }
-  for (const [l] of others) inkImage(c, LC.get(l.id).dn, 1, inkOpacity(l.color));
+  for (const l of lc.others) { const e = LC.get(l.id); if (e.hasTd) inkImage(c, e.td, 0.18, inkOpacity(l.color)); }
+  for (const l of lc.others) inkImage(c, LC.get(l.id).dn, 1, inkOpacity(l.color));
   c.restore();
-  if (showTravel) {
+  if (lc.travel && withSheet) {             // (travel lines follow the current placement)
     c.strokeStyle = TC.accent; c.globalAlpha = .55; c.lineWidth = 0.7; c.setLineDash([3, 3]);
     c.stroke(travelPath(makePlacer())); c.setLineDash([]); c.globalAlpha = 1;
   }
-  lc.key = key; lc.cur = want.some(([l]) => l.id === curId) ? curId : null;
 }
 // plotting: draw newly finished paths of the colour in progress (no full redraw)
 function addDonePaths(d) {
@@ -561,7 +566,11 @@ function blitLayers(d) {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalCompositeOperation = "source-over";
-  ctx.drawImage(lc.cv, X, Y, W, H);
+  if (S.place.x !== lc.px || S.place.y !== lc.py) {
+    // design is being dragged: move only the ink, the sheet drawn underneath stays put
+    if (lc.ciKey !== lc.key) { composeInk(prepCanvas(lc.ci, d), false); lc.ciKey = lc.key; }
+    ctx.drawImage(lc.ci, X, Y, W, H);
+  } else ctx.drawImage(lc.cv, X, Y, W, H);
   const e = lc.cur && LC.get(lc.cur);
   if (e) {                                          // colour in progress, live
     const op = inkOpacity((doc.layers.find((x) => x.id === lc.cur) || {}).color);
