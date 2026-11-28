@@ -351,6 +351,35 @@ function saveInkView() {
   scheduleDraw();
 }
 $("#ink").onchange = saveInkView;
+// paper colour (preview only); empty = the theme's paper white
+const paperColor = () => (S && S.paper && S.paper.color) || TC.paper;
+function luma(c) {
+  let h = String(c || "").trim().replace("#", "");
+  if (h.length === 3) h = [...h].map((x) => x + x).join("");
+  if (!/^[0-9a-f]{6}/i.test(h)) return 1;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+// how much a pen covers: a pen lighter than the paper (white gel pen on black paper)
+// can only show if it is opaque, whatever ink type is selected
+function inkOpacity(color) {
+  const op = INK_OPACITY[inkView.ink] ?? 0.1;
+  return luma(color) > luma(paperColor()) + 0.08 ? Math.max(op, 0.95) : op;
+}
+// the sheet: paper colour and the 10/50 mm grid, for a view with scale s and offset ox/oy
+function drawSheet(g, s, ox, oy) {
+  const pw = S.paper.w * s, ph = S.paper.h * s;
+  g.fillStyle = paperColor(); g.fillRect(ox, oy, pw, ph);
+  const dark = luma(paperColor()) < 0.45;
+  for (const [step, alpha] of [[10, 1], [50, 2.2]]) {
+    g.strokeStyle = dark ? "rgba(255,255,255,.07)" : TC.grid; g.globalAlpha = Math.min(1, alpha);
+    g.lineWidth = alpha > 1 ? 1.2 : 1; g.beginPath();
+    for (let x = step; x < S.paper.w; x += step) { const sx = Math.round(x * s + ox) + .5; g.moveTo(sx, oy); g.lineTo(sx, oy + ph); }
+    for (let y = step; y < S.paper.h; y += step) { const sy = Math.round(y * s + oy) + .5; g.moveTo(ox, sy); g.lineTo(ox + pw, sy); }
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}
 $("#penW").onchange = saveInkView;
 /* Preview cache. Drawing tens of thousands of paths is the expensive part, so:
    - every pen colour is drawn once into its own offscreen canvases, flat colour on
@@ -371,7 +400,7 @@ let docVersion = 0;
 const viewOff = new Set();     // colours hidden in the preview only (while plotting)
 const mkCanvas = () => document.createElement("canvas");
 const LC = new Map();          // layer id -> { base, vs, dn, td, hasTd, mark }
-const lc = { cv: mkCanvas(), tc: mkCanvas(), key: "", vs: "", sharpen: false, cur: null,
+const lc = { cv: mkCanvas(), key: "", vs: "", sharpen: false, cur: null,
   s: 1, ox: 0, oy: 0, px: 0, py: 0, timer: 0 };
 const jobShown = () => job && job.layer_ids && (jobActive() || (["aborted", "done"].includes(job.state) && !startSel));
 // progress mark of the shown plot: layer in progress (-1 = all done) and path
@@ -397,8 +426,7 @@ function prepCanvas(c, d) {
   return g;
 }
 // ink a flat-coloured image onto g (identity transform): colour filter + a little cover
-function inkImage(g, img, alpha, dx = 0, dy = 0, w = img.width, h = img.height) {
-  const op = INK_OPACITY[inkView.ink] ?? 0.1;
+function inkImage(g, img, alpha, op, dx = 0, dy = 0, w = img.width, h = img.height) {
   g.globalCompositeOperation = "multiply"; g.globalAlpha = alpha; g.drawImage(img, dx, dy, w, h);
   if (op > 0.02) { g.globalCompositeOperation = "source-over"; g.globalAlpha = alpha * op; g.drawImage(img, dx, dy, w, h); }
   g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
@@ -477,18 +505,19 @@ function ensureCache(d) {
   if (drew || !lc.vs) Object.assign(lc, { vs, s: view.s, ox: view.ox, oy: view.oy, px: S.place.x, py: S.place.y });
   lc.sharpen = false;
   const showTravel = $("#showTravel").checked;
-  const key = [vs, want.map(([l, , base]) => l.id + "@" + base).join(","), inkView.ink, showTravel, TC.accent, curId].join("|");
+  const key = [vs, want.map(([l, , base]) => l.id + "@" + base).join(","), inkView.ink, showTravel, TC.accent,
+    curId, paperColor(), TC.grid, S.paper.w, S.paper.h].join("|");
   if (key === lc.key) return;
-  // composite of all finished colours (except the one in progress)
-  const c = prepCanvas(lc.cv, d), t = prepCanvas(lc.tc, d);
-  for (const g of [c, t]) { g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); }
-  for (const [l] of want) {
-    if (l.id === curId) continue;
-    const e = LC.get(l.id);
-    inkImage(c, e.dn, 1);
-    if (e.hasTd) inkImage(t, e.td, 0.18);
-  }
-  c.restore(); t.restore();
+  // composite: the sheet (paper colour + grid) with all colours except the one in progress
+  // inked onto it – first the faded preview of what is still to come, then what is done.
+  // Outside the sheet it stays transparent (ink that sticks out shows on the table).
+  const c = prepCanvas(lc.cv, d);
+  drawSheet(c, lc.s, lc.ox, lc.oy);
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0);
+  const others = want.filter(([l]) => l.id !== curId);
+  for (const [l] of others) { const e = LC.get(l.id); if (e.hasTd) inkImage(c, e.td, 0.18, inkOpacity(l.color)); }
+  for (const [l] of others) inkImage(c, LC.get(l.id).dn, 1, inkOpacity(l.color));
+  c.restore();
   if (showTravel) {
     c.strokeStyle = TC.accent; c.globalAlpha = .55; c.lineWidth = 0.7; c.setLineDash([3, 3]);
     c.stroke(travelPath(makePlacer())); c.setLineDash([]); c.globalAlpha = 1;
@@ -531,13 +560,13 @@ function blitLayers(d) {
   const W = lc.cv.width * f, H = lc.cv.height * f, X = tx * d, Y = ty * d;
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalCompositeOperation = "multiply";
-  ctx.drawImage(lc.tc, X, Y, W, H);
+  ctx.globalCompositeOperation = "source-over";
   ctx.drawImage(lc.cv, X, Y, W, H);
   const e = lc.cur && LC.get(lc.cur);
   if (e) {                                          // colour in progress, live
-    if (e.hasTd) inkImage(ctx, e.td, 0.18, X, Y, W, H);
-    inkImage(ctx, e.dn, 1, X, Y, W, H);
+    const op = inkOpacity((doc.layers.find((x) => x.id === lc.cur) || {}).color);
+    if (e.hasTd) inkImage(ctx, e.td, 0.18, op, X, Y, W, H);
+    inkImage(ctx, e.dn, 1, op, X, Y, W, H);
   }
   ctx.restore();
   if (f !== 1 || tx !== 0 || ty !== 0) {           // moved/zoomed: redraw sharp once it settles
@@ -561,17 +590,11 @@ function draw() {
   const pw = S.paper.w * view.s, ph = S.paper.h * view.s;
   ctx.save();
   ctx.shadowColor = TC.dark ? "rgba(0,0,0,.65)" : "rgba(60,40,10,.22)"; ctx.shadowBlur = 28; ctx.shadowOffsetY = 4;
-  ctx.fillStyle = TC.paper; ctx.fillRect(px, py, pw, ph);
+  ctx.fillStyle = paperColor(); ctx.fillRect(px, py, pw, ph);
   ctx.restore();
   ctx.strokeStyle = "rgba(60,40,10,.12)"; ctx.lineWidth = 1; ctx.strokeRect(Math.round(px) + .5, Math.round(py) + .5, Math.round(pw), Math.round(ph));
-  // grid: 10 mm fine, 50 mm a little stronger
-  for (const [step, alpha] of [[10, 1], [50, 2.2]]) {
-    ctx.strokeStyle = TC.grid; ctx.globalAlpha = Math.min(1, alpha); ctx.lineWidth = alpha > 1 ? 1.2 : 1; ctx.beginPath();
-    for (let x = step; x < S.paper.w; x += step) { const [sx] = toScreen(x, 0); ctx.moveTo(Math.round(sx) + .5, py); ctx.lineTo(Math.round(sx) + .5, py + ph); }
-    for (let y = step; y < S.paper.h; y += step) { const [, sy] = toScreen(0, y); ctx.moveTo(px, Math.round(sy) + .5); ctx.lineTo(px + pw, Math.round(sy) + .5); }
-    ctx.stroke();
-  }
-  ctx.globalAlpha = 1;
+  // grid: 10 mm fine, 50 mm a little stronger (with a file loaded, the layer cache brings its own)
+  drawSheet(ctx, view.s, view.ox, view.oy);
 
   if (doc) {
     blitLayers(d);
@@ -789,6 +812,7 @@ function bindSettings() {
   sel.value = [...sel.options].some((o) => o.value === key) ? key : "custom";
   $("#customPaper").hidden = sel.value !== "custom";
   $("#paperW").value = S.paper.w; $("#paperH").value = S.paper.h;
+  $("#paperColor").value = /^#[0-9a-f]{6}$/i.test(S.paper.color || "") ? S.paper.color : "#ffffff";
   $("#baud").value = String(S.connection.baud);
 }
 $("#paper").onchange = () => {
@@ -796,15 +820,21 @@ $("#paper").onchange = () => {
   $("#customPaper").hidden = v !== "custom";
   if (v !== "custom") {
     const [w, h] = v.split("x").map(Number);
-    S.paper = { name: $("#paper").selectedOptions[0].text, w, h };
+    S.paper = { ...S.paper, name: $("#paper").selectedOptions[0].text, w, h };
     $("#paperW").value = w; $("#paperH").value = h;
     saveSettings({ paper: S.paper }); fitView();
   }
 };
 ["#paperW", "#paperH"].forEach((id) => $(id).onchange = () => {
-  S.paper = { name: "Custom", w: +$("#paperW").value || 100, h: +$("#paperH").value || 100 };
+  S.paper = { ...S.paper, name: "Custom", w: +$("#paperW").value || 100, h: +$("#paperH").value || 100 };
   saveSettings({ paper: S.paper }); fitView();
 });
+$("#paperColor").oninput = () => {
+  const v = $("#paperColor").value.toLowerCase();
+  S.paper = { ...S.paper, color: v === "#ffffff" ? "" : v };     // white = the theme's paper white
+  scheduleDraw();
+};
+$("#paperColor").onchange = () => { $("#paperColor").oninput(); saveSettings({ paper: S.paper }); };
 
 // --------------------------------------------------------------- placement
 // reference point (3×3 grid): X/Y refer to this corner/center of the design.

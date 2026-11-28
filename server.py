@@ -290,7 +290,9 @@ class App:
         if mode == "auto":
             ncol = len({p.color for p in polys})
             nlay = len({p.layer for p in polys})
-            mode = "color" if 2 <= ncol <= 12 else ("layer" if nlay > 1 else "color")
+            # by pen colour (one colour = one pen, its Illustrator layers become sublayers);
+            # only files with very many colours (e.g. traced photos) go by layer
+            mode = "color" if ncol <= 12 or nlay <= 1 else "layer"
         keyof = lambda layer, color: layer if mode == "layer" else (color if mode == "color" else "Alle")
         fscale = float(opts.get("fill_scale") or 1.0) or 1.0
         fcfg = {}                                    # group key -> hatch settings

@@ -339,3 +339,9 @@ label.toggle { margin: 0; color: var(--muted); font-size: 12.5px; }
   background: var(--panel); border: 1px solid var(--muted); box-sizing: border-box; }
 .anchor button:hover::after { border-color: var(--text); }
 .anchor button.on::after { background: var(--accent); border-color: var(--accent); }
+/* paper colour */
+.swatch { display: inline-flex; align-items: center; }
+.swatch input[type=color] { width: 30px; height: 26px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
+.swatch input[type=color]:hover { border-color: var(--line2); }
+.swatch input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+.swatch input[type=color]::-webkit-color-swatch { border: 1px solid rgba(0,0,0,.15); border-radius: 3px; }

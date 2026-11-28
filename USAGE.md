@@ -13,6 +13,10 @@ they overlap, like real fineliners. **Ink: opaque** shows gel or paint pens that
 plotted before, so the layer order matters. The field next to it is the **pen tip width** in mm;
 lines are drawn exactly this wide. Both only change the preview, not the plot.
 
+**Paper colour** (the colour field next to the paper size): shows the plot on coloured or black
+paper. A pen that is lighter than the paper (e.g. a white gel pen on black paper) is always shown
+as opaque – otherwise it couldn't be seen. White means plain paper. Preview only.
+
 **Light/dark:** the button next to **STOP** at the top right cycles through *System* (follows Windows or macOS),
 *Light* and *Dark*. **Collapsing:** sections with an arrow in their title (e.g. *Speed & pen*, *Machine*,
 *Optimization*) open and close when you click the title; their state is remembered.
@@ -96,7 +100,7 @@ Each field shows its default below it; changed values are highlighted.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| **Group layers by** | Automatic | *Color:* one layer per pen color. *Layer/group:* one layer per Illustrator layer. *Everything:* a single layer. *Automatic:* by color if the file has 2–12 colors, otherwise by layer. |
+| **Group layers by** | Automatic | *Color:* one layer per pen color. *Layer/group:* one layer per Illustrator layer. *Everything:* a single layer. *Automatic:* by color if the file has up to 12 colors (a single-color file becomes one layer with its Illustrator layers as sublayers), otherwise by layer. |
 | **Optimize order** | on | Sorts the lines so that travel moves are as short as possible. Saves the most time. |
 | **Join connecting lines** | on | Lines whose end is almost at the start of the next one are drawn in one stroke without lifting. |
 | **Remove duplicates** | on | Identical lines (e.g. exported twice from Illustrator) are drawn only once. |
