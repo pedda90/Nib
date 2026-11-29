@@ -74,7 +74,7 @@ DEFAULTS = {
     },
     "paper": {"name": "A3 quer", "w": 420.0, "h": 297.0},
     "place": {"x": 10.0, "y": 10.0, "scale": 1.0, "rotate": 0},
-    "optimize": {"group": "auto", "simplify": 0.02, "merge_tol": 0.1, "min_len": 0.0,
+    "optimize": {"group": "auto", "preset": "standard", "simplify": 0.02, "merge_tol": 0.1, "min_len": 0.0,
                  "dedupe": True, "sort": True, "merge": True, "curve_step": 0.3},
     "job": {"pen_change": True, "go_home": True, "reverse": False, "notify": True},
 }

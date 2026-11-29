@@ -138,7 +138,14 @@ def merge_paths(paths, tol):
     return out
 
 
+def is_off(opts):
+    """Optimization mode "off": the lines are plotted exactly as in the file, in its order."""
+    return opts.get("preset", "standard") == "off"
+
+
 def optimize(paths, opts, start=(0.0, 0.0)):
+    if is_off(opts):
+        return [list(p) for p in paths if len(p) >= 2]
     simp = float(opts.get("simplify", 0.02))
     min_len = float(opts.get("min_len", 0.0))
     paths = [simplify(p, simp) for p in paths]
@@ -158,6 +165,8 @@ def optimize_tagged(paths, tags, opts, start=(0.0, 0.0)):
     tag and joining only happens between paths with the same tag. This way tags can
     be filtered out later without changing the order of the remaining paths.
     Result: list of (tag, path)."""
+    if is_off(opts):
+        return [(t, list(p)) for p, t in zip(paths, tags) if len(p) >= 2]
     simp = float(opts.get("simplify", 0.02))
     min_len = float(opts.get("min_len", 0.0))
     items = []

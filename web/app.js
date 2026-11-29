@@ -794,6 +794,13 @@ $("#btnFit").onclick = fitView;
 $("#showTravel").onchange = scheduleDraw;
 
 // ----------------------------------------------------------- settings
+// optimization mode "off": the detail settings don't apply, so they are hidden
+function syncOptPreset() {
+  const off = S.optimize.preset === "off";
+  $("#optDetails").hidden = off;
+  $("#optOffHint").hidden = !off;
+}
+
 function bindSettings() {
   $$("[data-set]").forEach((el) => {
     const p = el.dataset.set, v = getPath(S, p);
@@ -812,9 +819,11 @@ function bindSettings() {
     el.onchange = () => {
       S.optimize[k] = el.type === "checkbox" ? el.checked : (el.tagName === "SELECT" ? el.value : parseFloat(el.value));
       showOptDefault(el, k);
+      syncOptPreset();
       $("#btnProcess").classList.add("primary");
     };
   });
+  syncOptPreset();
   // paper
   const key = `${S.paper.w}x${S.paper.h}`;
   const sel = $("#paper");

@@ -7,6 +7,8 @@ Nib now runs on Linux.
   Windows and macOS. Settings are stored in `~/.config/Nib`. If the system lacks the libraries for
   the window, Nib opens in the browser instead. From source: `Start Nib.sh`, `build_linux.sh`.
 - If Linux denies access to the plotter's port, Nib says how to fix it (the `dialout` group).
+- **Optimization mode:** *Standard* works as before; *Off – as in the file* plots the lines
+  unchanged and in the order of the file – for files you've already optimized yourself (e.g. with vpype).
 
 ## 1.3.3 – 2026-11-27
 Plot times per layer, and the clock stops when a plot ends.

@@ -101,6 +101,7 @@ Each field shows its default below it; changed values are highlighted.
 | Setting | Default | Meaning |
 |---|---|---|
 | **Group layers by** | Automatic | *Color:* one layer per pen color. *Layer/group:* one layer per Illustrator layer. *Everything:* a single layer. *Automatic:* by color if the file has up to 12 colors (a single-color file becomes one layer with its Illustrator layers as sublayers), otherwise by layer. |
+| **Mode** | Standard | *Standard:* Nib cleans up the lines with the settings below. *Off – as in the file:* the lines are plotted unchanged and in the order of the file (no sorting, joining, simplifying or removing); the settings below are hidden. For files you've already optimized yourself, e.g. with vpype. Hatch fill still works; its lines come after the file's lines and aren't sorted either. |
 | **Optimize order** | on | Sorts the lines so that travel moves are as short as possible. Saves the most time. |
 | **Join connecting lines** | on | Lines whose end is almost at the start of the next one are drawn in one stroke without lifting. |
 | **Remove duplicates** | on | Identical lines (e.g. exported twice from Illustrator) are drawn only once. |

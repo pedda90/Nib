@@ -239,12 +239,17 @@
         <label>Group layers by <span><select data-opt="group">
           <option value="auto">Automatic</option><option value="color">Color</option>
           <option value="layer">Layer/group</option><option value="none">Everything</option></select></span></label>
-        <label class="chk"><input type="checkbox" data-opt="sort"> Optimize order</label>
-        <label class="chk"><input type="checkbox" data-opt="merge"> Join connecting lines</label>
-        <label class="chk"><input type="checkbox" data-opt="dedupe"> Remove duplicates</label>
-        <label>Join within <span class="uf"><input type="number" data-opt="merge_tol" step="0.05" min="0"><i>mm</i></span></label>
-        <label>Simplify <span class="uf"><input type="number" data-opt="simplify" step="0.01" min="0"><i>mm</i></span></label>
-        <label>Drop shorter than <span class="uf"><input type="number" data-opt="min_len" step="0.1" min="0"><i>mm</i></span></label>
+        <label title="Standard: Nib sorts, joins and cleans up the lines. Off: the lines are plotted exactly as in the file, in its order – for files you've already optimized yourself (e.g. with vpype).">Mode <span><select data-opt="preset">
+          <option value="standard">Standard</option><option value="off">Off – as in the file</option></select></span></label>
+        <div id="optDetails">
+          <label class="chk"><input type="checkbox" data-opt="sort"> Optimize order</label>
+          <label class="chk"><input type="checkbox" data-opt="merge"> Join connecting lines</label>
+          <label class="chk"><input type="checkbox" data-opt="dedupe"> Remove duplicates</label>
+          <label>Join within <span class="uf"><input type="number" data-opt="merge_tol" step="0.05" min="0"><i>mm</i></span></label>
+          <label>Simplify <span class="uf"><input type="number" data-opt="simplify" step="0.01" min="0"><i>mm</i></span></label>
+          <label>Drop shorter than <span class="uf"><input type="number" data-opt="min_len" step="0.1" min="0"><i>mm</i></span></label>
+        </div>
+        <p id="optOffHint" class="hint" hidden>Lines are plotted unchanged, in the order of the file.</p>
         <div class="row2"><button id="btnOptDefaults" title="Reset all optimization settings to their defaults">Defaults</button><button id="btnProcess">Recalculate</button></div>
       </div>
     </section>
