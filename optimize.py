@@ -58,6 +58,47 @@ def dedupe(paths, q=0.05):
     return out
 
 
+def _two_opt(out, order, start):
+    """Deterministic 2-opt refinement of path order and orientations.
+    Uses a fixed window and pass count (based only on len(out), never wall-clock time)
+    so repeated runs always produce the exact same order (required for plot resume)."""
+    n = len(out)
+    if n < 2:
+        return
+    if n <= 400:
+        window, max_passes = n, 20
+    elif n <= 4000:
+        window, max_passes = 64, 4
+    else:
+        window, max_passes = 24, 2
+    hypot = math.hypot
+    eps = 1e-6
+    for _ in range(max_passes):
+        improved = False
+        for i in range(n):
+            px, py = start if i == 0 else out[i - 1][-1]
+            sx, sy = out[i][0]
+            d_in = hypot(px - sx, py - sy)
+            j_end = min(n, i + window)
+            for j in range(i, j_end):
+                ex, ey = out[j][-1]
+                if j + 1 < n:
+                    nx, ny = out[j + 1][0]
+                    before = d_in + hypot(ex - nx, ey - ny)
+                    after = hypot(px - ex, py - ey) + hypot(sx - nx, sy - ny)
+                else:
+                    before = d_in
+                    after = hypot(px - ex, py - ey)
+                if after + eps < before:
+                    out[i:j + 1] = [p[::-1] for p in out[i:j + 1][::-1]]
+                    order[i:j + 1] = order[i:j + 1][::-1]
+                    sx, sy = out[i][0]
+                    d_in = hypot(px - sx, py - sy)
+                    improved = True
+        if not improved:
+            break
+
+
 def sort_paths(paths, start=(0.0, 0.0), with_index=False):
     """Greedy nearest neighbour with a grid index; paths may be reversed.
     With with_index=True the list of original indices is returned as well."""
@@ -123,6 +164,7 @@ def sort_paths(paths, start=(0.0, 0.0), with_index=False):
         out.append(p)
         order.append(i)
         cur = p[-1]
+    _two_opt(out, order, start)
     return (out, order) if with_index else out
 
 
