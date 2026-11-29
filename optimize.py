@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 
 def _dist(a, b):
@@ -46,16 +47,69 @@ def simplify(pts, tol):
 
 
 def dedupe(paths, q=0.05):
+    """Remove duplicate segments (in either direction) quantized to q mm.
+    Polylines sharing an edge with an earlier path are split cleanly so the pen
+    never draws twice over the same line."""
     seen = set()
     out = []
     for p in paths:
-        key = tuple((round(x / q), round(y / q)) for x, y in p)
-        rkey = key[::-1]
-        if key in seen or rkey in seen:
-            continue
-        seen.add(key)
-        out.append(p)
+        cur = []
+        for i in range(len(p) - 1):
+            a, b = p[i], p[i + 1]
+            qa = (round(a[0] / q), round(a[1] / q))
+            qb = (round(b[0] / q), round(b[1] / q))
+            if qa == qb:
+                continue
+            key = (qa, qb) if qa <= qb else (qb, qa)
+            if key in seen:
+                if len(cur) >= 2:
+                    out.append(cur)
+                cur = []
+            else:
+                seen.add(key)
+                if not cur:
+                    cur = [a, b]
+                else:
+                    cur.append(b)
+        if len(cur) >= 2:
+            out.append(cur)
     return out
+
+
+def _two_opt(out, order, start, max_time=0.25):
+    """Refine path order (and orientations) with bounded 2-opt to shorten pen-up travel."""
+    n = len(out)
+    if n < 2:
+        return
+    deadline = time.monotonic() + max_time
+    window = n if n <= 400 else 150
+    eps = 1e-6
+    for _ in range(20):
+        improved = False
+        for i in range(n):
+            if (i & 31) == 0 and time.monotonic() > deadline:
+                return
+            prev = start if i == 0 else out[i - 1][-1]
+            pi_s = out[i][0]
+            d_in = _dist(prev, pi_s)
+            j_end = min(n, i + window)
+            for j in range(i, j_end):
+                pj_e = out[j][-1]
+                if j + 1 < n:
+                    nxt = out[j + 1][0]
+                    before = d_in + _dist(pj_e, nxt)
+                    after = _dist(prev, pj_e) + _dist(pi_s, nxt)
+                else:
+                    before = d_in
+                    after = _dist(prev, pj_e)
+                if after + eps < before:
+                    out[i:j + 1] = [p[::-1] for p in out[i:j + 1][::-1]]
+                    order[i:j + 1] = order[i:j + 1][::-1]
+                    pi_s = out[i][0]
+                    d_in = _dist(prev, pi_s)
+                    improved = True
+        if not improved:
+            break
 
 
 def sort_paths(paths, start=(0.0, 0.0), with_index=False):
@@ -123,6 +177,7 @@ def sort_paths(paths, start=(0.0, 0.0), with_index=False):
         out.append(p)
         order.append(i)
         cur = p[-1]
+    _two_opt(out, order, start)
     return (out, order) if with_index else out
 
 
@@ -167,10 +222,13 @@ def optimize_tagged(paths, tags, opts, start=(0.0, 0.0)):
             items.append((t, p))
     if opts.get("dedupe", True):
         by = {}
+        tag_order = []
         for t, p in items:
-            by.setdefault(t, []).append(p)
-        keep = {t: {id(p) for p in dedupe(v)} for t, v in by.items()}
-        items = [(t, p) for t, p in items if id(p) in keep[t]]
+            if t not in by:
+                tag_order.append(t)
+                by[t] = []
+            by[t].append(p)
+        items = [(t, p) for t in tag_order for p in dedupe(by[t])]
     if opts.get("sort", True) and items:
         sorted_p, order = sort_paths([p for _, p in items], start, with_index=True)
         items = [(items[i][0], p) for i, p in zip(order, sorted_p)]
