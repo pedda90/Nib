@@ -24,6 +24,7 @@ import numpy as np
 
 import gcode as G
 import hatch as H
+import gcodeload as GL
 import optimize as O
 from notify import notify
 from grbl import Job, Machine, list_ports
@@ -154,6 +155,11 @@ def clamp_speeds(m, fw):
     return changed
 
 
+def gcode_place(bbox):
+    """A G-code file is never moved or scaled: its sheet position is where its coordinates are."""
+    return {"x": bbox[0], "y": bbox[1], "scale": 1.0, "rotate": 0}
+
+
 def check_limits(bbox, place, m, machine=None, wco_xy=None):
     """Error message if the placed design leaves the allowed area, otherwise None."""
     if not m.get("limits_on", True):
@@ -221,6 +227,7 @@ class App:
         self.machine.on_fw = self._fw_received
         self.job: Job | None = None
         self.raw = None           # LoadResult
+        self.gcode = None         # GcodeFile when a G-code file is loaded (then raw is None)
         self.file_name = ""
         self.file_hash = ""
         self.doc = None           # processed layers
@@ -257,11 +264,14 @@ class App:
 
     # ------------------------------------------------------------ document
     def upload(self, name, data: bytes, test=False):
+        if not test and GL.is_gcode_name(name):
+            return self.load_gcode(name, data)
         res = load_svg(io.BytesIO(data), float(self.settings["optimize"]["curve_step"]))
         with self.doc_lock:
             if not test:
                 self._stash = None           # a new file replaces whatever was set aside
             self.is_test = test
+            self.gcode = None
             self.raw = res
             self.file_name = name
             self.file_hash = hashlib.sha1(data).hexdigest()
@@ -278,6 +288,40 @@ class App:
             out["memory"] = self.restored
         return out
 
+    def load_gcode(self, name, data: bytes):
+        """A finished G-code file: one layer whose paths are the file's pen-down strokes.
+        Optimization, hatching and placement don't apply; the file's lines are sent as they are."""
+        t0 = time.time()
+        try:
+            gf = GL.load_gcode(data, self.settings["machine"])
+        except ValueError as e:
+            return {"error": str(e)}
+        paths = gf.strokes
+        xs = [x for p in paths for x, _ in p]
+        ys = [y for p in paths for _, y in p]
+        bbox = [min(xs), min(ys), max(xs), max(ys)]
+        layer = {"id": "L0", "name": "G-code", "color": "#000000", "count": len(paths),
+                 "points": sum(len(p) for p in paths), "paths": paths, "subs": [],
+                 **O.stats(paths, start=(bbox[0], bbox[1])),
+                 "subnames": [""], "tagged": [("", p) for p in paths],
+                 "key": "gcode", "fills": 0, "fill": dict(FILL_DEFAULT)}
+        with self.doc_lock:
+            self._stash = None
+            self.is_test = False
+            self.raw = None
+            self.gcode = gf
+            self.file_name = name
+            self.file_hash = hashlib.sha1(data).hexdigest()
+            self.hidden = set()
+            self._opt_cache, self._all_cache, self._hatch_cache = {}, {}, {}
+            self._bbox = bbox
+            self.restored = None
+            self.doc = {"name": name, "hash": self.file_hash, "bbox": bbox, "test": False,
+                        "layers": [layer], "mode": "gcode", "warnings": list(gf.warnings),
+                        "opts": {"gcode": True}, "hidden": [], "width_mm": None, "height_mm": None,
+                        "gcode": True, "resumable": gf.resumable}
+        return self.doc_json(time.time() - t0)
+
     def process(self, opts, hidden=None, light=False):
         """Lay out the document. light=True (used when only showing/hiding sublayers):
         the reply carries layer stats but no path data – the client filters its own copy."""
@@ -287,6 +331,8 @@ class App:
         opts = self.settings["optimize"]
         if hidden is not None:
             self.hidden = set(hidden)
+        if self.gcode is not None:
+            return self.doc_json(light=light)      # nothing to lay out: the file stays as it is
         if self.raw is None:
             return {"error": "No file loaded"}
         t0 = time.time()
@@ -651,37 +697,66 @@ class App:
         if not ids:
             return {"error": "No layer selected"}
         layers = [by_id[i] for i in ids]
-        err = (check_limits(self.doc["bbox"], place, m, self.machine)
-               or self.machine.z_check(m["z_up"]) or self.machine.z_check(m["z_down"]))
-        if err:
-            return {"error": err}
-        placer = G.make_placer(self.doc["bbox"], place)
-
-        reverse = bool(body.get("reverse", False))
-
-        def build_layer(li, sp):
-            b = G.GcodeBuilder(m)
-            b.layer(li, layers[li]["paths"], placer, sp, reverse)
-            return b.lines
-
-        def header():
-            b = G.GcodeBuilder(m)
-            b.header()
-            return b.lines
-
-        def footer(home):
-            b = G.GcodeBuilder(m)
-            b.footer(home and self.settings["job"]["go_home"])
-            return b.lines
-
-        def change_moves():
-            b = G.GcodeBuilder(m)
-            b.footer(True)          # pen up, go to origin
-            return b.lines
-
         sl = int(body.get("start_layer", 0))
         sp = body.get("start_path")
         sp = None if sp is None else int(sp)
+        gf = self.gcode
+
+        if gf is not None:
+            # a G-code file: its coordinates are fixed, its lines go to the plotter unchanged
+            place = gcode_place(self.doc["bbox"])
+            reverse = False
+            err = check_limits(self.doc["bbox"], place, m, self.machine)
+            for z in sorted(gf.z_values):
+                err = err or self.machine.z_check(z)
+            if err:
+                return {"error": err}
+            if sp and not gf.resumable:
+                return {"error": "This G-code file uses relative moves (G91), so it can only be "
+                                 "plotted from the start."}
+
+            def build_layer(li, start):
+                si = start or 0
+                out = [(line, (0, si)) for line in gf.resume_lines(si)]
+                out += [(gf.lines[j], (0, gf.chunk_of(j))) for j in range(gf.chunk_start[si], len(gf.lines))]
+                return out
+
+            def header():
+                return []
+
+            def footer(home):
+                return []
+
+            change_moves = None
+        else:
+            err = (check_limits(self.doc["bbox"], place, m, self.machine)
+                   or self.machine.z_check(m["z_up"]) or self.machine.z_check(m["z_down"]))
+            if err:
+                return {"error": err}
+            placer = G.make_placer(self.doc["bbox"], place)
+
+            reverse = bool(body.get("reverse", False))
+
+            def build_layer(li, sp):
+                b = G.GcodeBuilder(m)
+                b.layer(li, layers[li]["paths"], placer, sp, reverse)
+                return b.lines
+
+            def header():
+                b = G.GcodeBuilder(m)
+                b.header()
+                return b.lines
+
+            def footer(home):
+                b = G.GcodeBuilder(m)
+                b.footer(home and self.settings["job"]["go_home"])
+                return b.lines
+
+            def change_moves():
+                b = G.GcodeBuilder(m)
+                b.footer(True)          # pen up, go to origin
+                return b.lines
+
         meta = [{"id": l["id"], "name": l["name"], "color": l["color"], "count": l["count"]}
                 for l in layers]
         job = Job(self.machine, meta, build_layer, header, footer, sl, sp,

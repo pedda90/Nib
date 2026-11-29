@@ -167,8 +167,8 @@
   <!-- center: preview -->
   <section class="stage">
     <div class="stagebar">
-      <button id="btnOpen" class="primary"><svg class="ic"><use href="#i-open"/></svg>Open SVG</button>
-      <input type="file" id="file" accept=".svg,image/svg+xml" hidden>
+      <button id="btnOpen" class="primary" title="Open an SVG, or a finished G-code file that is sent to the plotter unchanged"><svg class="ic"><use href="#i-open"/></svg>Open file</button>
+      <input type="file" id="file" accept=".svg,image/svg+xml,.gcode,.gco,.gc,.nc,.ngc,.tap,.cnc" hidden>
       <span id="docInfo" class="muted">No file loaded</span>
       <span id="warnings"></span>
       <span class="spacer"></span>
@@ -191,7 +191,7 @@
     <div id="canvasWrap">
       <canvas id="cv"></canvas>
       <div id="drop" class="drop">
-        <div><svg class="ic xl"><use href="#i-nib"/></svg><br>Drop an SVG here<br><small>or use “Open SVG” above</small></div>
+        <div><svg class="ic xl"><use href="#i-nib"/></svg><br>Drop an SVG or G-code file here<br><small>or use “Open file” above</small></div>
       </div>
       <div id="busy" class="busy" hidden>Processing…</div>
     </div>
@@ -230,7 +230,8 @@
         <button id="btnOrig" title="Original size and position from the file"><svg class="ic"><use href="#i-one"/></svg>100 %</button>
       </div>
       <button id="btnFrame" class="wide quiet" title="Traces the outline with the pen up"><svg class="ic"><use href="#i-frame"/></svg>Trace frame</button>
-      <p class="hint">Drag the design in the preview to move it.</p>
+      <p class="hint" id="placeHint">Drag the design in the preview to move it.</p>
+      <p class="hint" id="gcodePlaceHint" hidden>A G-code file is plotted at its own coordinates, measured from the origin – it can't be moved, scaled or rotated here.</p>
     </section>
 
     <section id="secOpt" class="fold">
@@ -250,6 +251,7 @@
           <label>Drop shorter than <span class="uf"><input type="number" data-opt="min_len" step="0.1" min="0"><i>mm</i></span></label>
         </div>
         <p id="optOffHint" class="hint" hidden>Lines are plotted unchanged, in the order of the file.</p>
+        <p id="gcodeOptHint" class="hint" hidden>Not used for G-code files: their lines are sent to the plotter unchanged.</p>
         <div class="row2"><button id="btnOptDefaults" title="Reset all optimization settings to their defaults">Defaults</button><button id="btnProcess">Recalculate</button></div>
       </div>
     </section>

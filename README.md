@@ -109,7 +109,7 @@ For development, `server.py --keep-running` turns that off.
 3. Jog with the arrows and check: → moves right, ↓ moves towards you (down the sheet).
    If not, tick **Invert X**, **Invert Y** or **Swap X/Y** under *Machine*.
 4. Move the pen to the **top-left corner of the sheet**, then press **Set origin**.
-5. Load an SVG (**Open SVG**), then **Trace frame**: the raised pen traces the outline shown in the preview.
+5. Load an SVG (**Open file**), then **Trace frame**: the raised pen traces the outline shown in the preview.
 6. **Plot**.
 
 ## Features
@@ -157,6 +157,7 @@ The fine print is in [LICENSE.md](LICENSE.md) (PolyForm Noncommercial 1.0.0).
 | `server.py` | Web server and job control |
 | `grbl.py` | Connection, streaming, plot job |
 | `svgload.py` | SVG import |
+| `gcodeload.py` | Reading finished G-code files (sent unchanged) |
 | `optimize.py` | Path optimization |
 | `hatch.py` | Hatch fill for filled shapes, test strip |
 | `notify.py` | System notifications (Windows, macOS, Linux) |

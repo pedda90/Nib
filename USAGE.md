@@ -4,7 +4,7 @@ Every control and setting explained, plus tips for safe operation.
 Installation and first start are covered in the [README](README.md).
 
 **Layout:** controls on the left, the preview in the middle with the console below it, and
-placement, optimization, layers and plot on the right. **Open SVG** and the info about the loaded
+placement, optimization, layers and plot on the right. **Open file** and the info about the loaded
 file sit in the bar above the preview. Drag the dividers to resize the side panels and the console;
 double-click a divider to restore the default. The layout is remembered.
 
@@ -111,6 +111,29 @@ Each field shows its default below it; changed values are highlighted.
 
 ---
 
+## G-code files
+
+Besides SVGs, **Open file** (or dropping a file on the preview) also takes finished G-code
+(`.gcode`, `.nc`, `.ngc`, `.gc`, `.gco`, `.tap`, `.cnc`), e.g. from vpype-gcode. Nib then works
+purely as the sender:
+
+- **Sent unchanged:** the file's lines go to the plotter as they are. Only comments and empty lines
+  are left out, plus lines that would break sending: `$` commands (settings, homing) and program
+  pauses / tool changes (`M0`, `M1`, `M6`). A note (⚠ above the preview) says what was removed.
+- **Position:** the coordinates in the file are measured from the origin you set, like Nib's own
+  plots. The file can't be moved, scaled or rotated; placement, optimization and *Plot in reverse*
+  are locked. **Trace frame** and the limit check work as usual, the limit check also covers the
+  file's Z heights.
+- **Preview:** Nib works out where the pen is down: from the Z values (compared with your pen
+  heights under *Pen height*), otherwise from `M3`/`M5` (servo pens), otherwise G1 moves count as
+  drawing and G0 moves as travel. The layer is called “G-code”; its paths are the pen-down strokes.
+- **Resuming and starting at a path** work per stroke: Nib restores units (`G20`/`G21`),
+  absolute mode and the feed, lifts the pen with the file's own pen-up command and continues with
+  the travel to that stroke. Files with relative moves (`G91`) can only be plotted from the start.
+- The time estimate uses Nib's speeds, not the feeds in the file, so it is only a rough guide.
+
+---
+
 ## Hatch fill
 
 Filled shapes (e.g. a red area in Illustrator) are normally plotted as their outline only.
@@ -152,7 +175,7 @@ colour starts with them.
 
 ## Plot
 
-1. Load an SVG (**Open SVG**, or drop the file on the preview). The layers (colors) appear on the right
+1. Load an SVG (**Open file**, or drop the file on the preview). The layers (colors) appear on the right
    under **Layers**; you can toggle and reorder them. Next to each layer: the estimated plot time
    (top), the metres of line and the number of paths (pen lifts). While plotting, the current
    layer shows the time left and finished layers show “done”.

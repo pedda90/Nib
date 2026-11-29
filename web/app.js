@@ -308,7 +308,7 @@ function fitView() {
 const toScreen = (x, y) => [x * view.s + view.ox, y * view.s + view.oy];
 const toPaper = (sx, sy) => [(sx - view.ox) / view.s, (sy - view.oy) / view.s];
 
-const isReverse = () => !!(S && S.job && S.job.reverse);
+const isReverse = () => !!(S && S.job && S.job.reverse) && !(doc && doc.gcode);   // G-code: always forwards
 const enabledIds = () => order.filter((o) => o.on).map((o) => o.id);
 
 /* What is already on paper? Returns a function idx -> true/false (or null = no display).
@@ -747,7 +747,7 @@ $("#startPath").onchange = () => {
 // mouse: move the design / pan the view / zoom
 let drag = null;
 function overDesign(sx, sy) {
-  if (!doc || jobActive()) return false;
+  if (!doc || jobActive() || doc.gcode) return false;   // G-code can't be moved
   const [x, y] = toPaper(sx, sy), [w, h] = placedSize();
   return x >= S.place.x && x <= S.place.x + w && y >= S.place.y && y <= S.place.y + h;
 }
@@ -798,7 +798,7 @@ $("#showTravel").onchange = scheduleDraw;
 function syncOptPreset() {
   const off = S.optimize.preset === "off";
   $("#optDetails").hidden = off;
-  $("#optOffHint").hidden = !off;
+  $("#optOffHint").hidden = !off || !!(doc && doc.gcode);   // G-code has its own hint
 }
 
 function bindSettings() {
@@ -943,7 +943,7 @@ window.addEventListener("drop", (e) => {
 
 async function uploadFile(f) {
   if (jobActive()) { logLocal("err", "You can't load a new file while plotting."); return; }
-  if (!/\.svg$/i.test(f.name)) { logLocal("err", "Please choose an SVG file."); return; }
+  if (!/\.(svg|gcode|gco|gc|nc|ngc|tap|cnc)$/i.test(f.name)) { logLocal("err", "Please choose an SVG or G-code file."); return; }
   $("#busy").hidden = false; $("#busy").textContent = `Processing “${f.name}”…`;
   try {
     const r = await fetch("/api/upload", { method: "POST", headers: { ...AUTH, "X-Filename": encodeURIComponent(f.name) }, body: f });
@@ -1004,7 +1004,10 @@ function setDoc(j, resetPlacement) {
   else order = ids.map((id) => ({ id, on: true }));
   if (resetPlacement) lastMemory = "";
   const mem = resetPlacement && !doc.test ? j.memory : null;
-  if (mem && mem.place) {
+  if (doc.gcode) {
+    // G-code: the coordinates in the file are the position – never moved or scaled
+    S.place = { x: doc.bbox[0], y: doc.bbox[1], scale: 1, rotate: 0 };
+  } else if (mem && mem.place) {
     S.place = mem.place;
   } else if (resumeInfo) {
     S.place = resumeInfo.place;
@@ -1025,8 +1028,20 @@ function setDoc(j, resetPlacement) {
   $("#warnings").textContent = wn ? `⚠ ${wn} note${wn > 1 ? "s" : ""}` : "";
   $("#warnings").title = doc.warnings.join("\n");
   $("#warnings").onclick = () => doc.warnings.forEach((w) => logLocal("warn", w));
+  syncGcodeLock();
   updatePlaceInputs(); renderLayers(); renderResume(); scheduleDraw();
   fillScaleChanged(); hatchTestRefresh();
+}
+
+// a G-code file can't be placed, optimized or plotted in reverse: lock those controls
+function syncGcodeLock() {
+  const g = !!(doc && doc.gcode);
+  $$("#secPlace input, #secPlace select, #secPlace button:not(#btnFrame), #secOpt .body input, #secOpt .body select, #secOpt .body button")
+    .forEach((el) => { el.disabled = g; });
+  $("#chkReverse").disabled = g;
+  $("#placeHint").hidden = g; $("#gcodePlaceHint").hidden = !g;
+  $("#gcodeOptHint").hidden = !g;
+  syncOptPreset();
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
