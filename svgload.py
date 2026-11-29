@@ -182,8 +182,12 @@ _TOKEN = re.compile(r"[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]
 _NARGS = {"M": 2, "L": 2, "H": 1, "V": 1, "C": 6, "S": 4, "Q": 4, "T": 2, "A": 7, "Z": 0}
 
 
+_XML_COMMENT = re.compile(r"<!--.*?-->", re.S)
+
+
 def _extract_big_paths(text):
     """Replace long d attributes by a marker. Returns (new text, list of d strings)."""
+    text = _XML_COMMENT.sub("", text)
     big = []
 
     def tag(m):
