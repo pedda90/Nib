@@ -53,7 +53,14 @@ def download(tag, windows_only=False):
                "`xattr -dr com.apple.quarantine /Applications/Nib.app` in Terminal. Intel Macs can run Nib "
                "from source (see the README).")
     apps = "`Nib.exe`" if windows_only else "`Nib.exe` or `Nib.app`"
-    return f"## Download & start\n{win}\n{mac}\n\n**Updating:** replace {apps} with the new version. " \
+    lines = f"{win}\n{mac}"
+    if tuple(int(p) for p in tag.removeprefix("v").split(".")[:2]) >= (1, 4):     # Linux since 1.4.0
+        lines += (f"\n- **Linux (x86-64):** download `Nib-{tag}-linux.tar.gz`, unpack it "
+                  "(`tar -xzf Nib-{tag}-linux.tar.gz -C ~`) and start `~/Nib/Nib`. For the plotter's port "
+                  "your user needs to be in the `dialout` group; the README lists the system libraries "
+                  "for the program window.").replace("{tag}", tag)
+        apps = "`Nib.exe`, `Nib.app` or the `Nib` folder"
+    return f"## Download & start\n{lines}\n\n**Updating:** replace {apps} with the new version. " \
            f"Your settings are kept."
 
 

@@ -1,4 +1,5 @@
-# Builds Nib.exe (Windows) and Nib.app (macOS, Apple Silicon) and publishes a GitHub release.
+# Builds Nib.exe (Windows), Nib.app (macOS, Apple Silicon) and Nib for Linux (x86-64)
+# and publishes a GitHub release.
 # Start it by pushing a tag that matches VERSION in server.py:
 #   git tag v1.2.0 && git push origin v1.2.0
 # The release text is taken from the matching section of CHANGELOG.md.
@@ -82,8 +83,30 @@ jobs:
           name: macos
           path: Nib-*-macos.zip
 
+  linux:
+    needs: tests
+    # the oldest available Ubuntu: a build runs on distributions with the same or a newer glibc
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Check that the tag matches VERSION
+        if: github.ref_type == 'tag'
+        run: python .github/release_notes.py "$GITHUB_REF_NAME" --check
+      - name: Build Nib (build_linux.sh)
+        run: |
+          bash build_linux.sh
+          mv dist/Nib-linux.tar.gz "Nib-$GITHUB_REF_NAME-linux.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: Nib-*-linux.tar.gz
+
   release:
-    needs: [windows, macos]
+    needs: [windows, macos, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -91,12 +114,12 @@ jobs:
         with:
           merge-multiple: true
       - name: List the files
-        run: ls -l Nib-*.zip
+        run: ls -l Nib-*.zip Nib-*.tar.gz
       - name: Publish the release
         if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 .github/release_notes.py "$GITHUB_REF_NAME" > notes.md
-          gh release create "$GITHUB_REF_NAME" Nib-*-windows.zip Nib-*-macos.zip \
+          gh release create "$GITHUB_REF_NAME" Nib-*-windows.zip Nib-*-macos.zip Nib-*-linux.tar.gz \
             --title "Nib ${GITHUB_REF_NAME#v}" --notes-file notes.md --verify-tag

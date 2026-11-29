@@ -39,6 +39,11 @@ if getattr(sys, "frozen", False):
         # inside Nib.app the program folder is read-only or moved by macOS: keep user files apart
         DATA = os.path.join(os.path.expanduser("~"), "Library", "Application Support", "Nib")
         os.makedirs(DATA, exist_ok=True)
+    elif sys.platform.startswith("linux"):
+        # the program folder may be read-only (/opt, AppImage): user files go to ~/.config/Nib
+        DATA = os.path.join(os.environ.get("XDG_CONFIG_HOME")
+                            or os.path.join(os.path.expanduser("~"), ".config"), "Nib")
+        os.makedirs(DATA, exist_ok=True)
     else:
         DATA = os.path.dirname(os.path.abspath(sys.executable))
 else:
@@ -996,6 +1001,11 @@ class Handler(BaseHTTPRequestHandler):
                 M.connect(b["port"], b.get("baud", 115200))
             except Exception as e:
                 M.disconnect()
+                if sys.platform.startswith("linux") and (getattr(e, "errno", None) == 13
+                                                         or "Permission denied" in str(e)):
+                    return {"error": f"Connection failed: no permission for {b['port']}. Add your user to "
+                                     "the 'dialout' group (sudo usermod -aG dialout $USER), then log out "
+                                     "and back in."}
                 return {"error": f"Connection failed: {e}. Is the UUNA software or a second Nib still running?"}
             return {"ok": True}
         if path == "/api/disconnect":

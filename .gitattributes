@@ -1,3 +1,4 @@
-# macOS shell scripts must keep LF line endings, Windows batch files CRLF
+# macOS/Linux shell scripts must keep LF line endings, Windows batch files CRLF
 *.command text eol=lf
+*.sh text eol=lf
 *.bat text eol=crlf

@@ -2,19 +2,23 @@
 
 Starts the Nib server in the background and shows the interface in a
 program window: Edge WebView2 on Windows (built into Windows 11), the system
-WebKit on macOS. Closing the window quits Nib. If a plot is running, the user
-is asked first.
+WebKit on macOS, Qt WebEngine on Linux. Closing the window quits Nib. If a plot
+is running, the user is asked first. If no window can be opened (e.g. Linux
+without the Qt libraries), Nib opens in the browser instead.
 
-build_exe.bat builds Nib.exe from this file, build_app.command builds Nib.app.
+build_exe.bat builds Nib.exe from this file, build_app.command builds Nib.app,
+build_linux.sh builds the Linux version.
 """
 from __future__ import annotations
 
 import ctypes
 import os
+import shutil
 import subprocess
 import sys
 import threading
 import traceback
+import webbrowser
 
 import webview
 
@@ -41,6 +45,23 @@ def _mac_dialog(title, text, buttons, default, icon):
     return r.stdout.strip().removeprefix("button returned:") if r.returncode == 0 else ""
 
 
+def _linux_dialog(kind, title, text):
+    """Dialog via zenity (GNOME etc.) or kdialog (KDE). kind: "question" or "error".
+    Returns True for "Yes"/"OK", False for "No", None if neither tool is installed."""
+    if shutil.which("zenity"):
+        cmd = ["zenity", f"--{kind}", "--title", title, "--text", text, "--no-markup"]
+        if kind == "question":
+            cmd += ["--default-cancel", "--ok-label", "Yes", "--cancel-label", "No"]
+    elif shutil.which("kdialog"):
+        cmd = ["kdialog", "--title", title, "--warningyesno" if kind == "question" else "--error", text]
+    else:
+        return None
+    try:
+        return subprocess.run(cmd, capture_output=True).returncode == 0
+    except OSError:
+        return None
+
+
 def _ask(title, text):
     """Yes/no question as a normal system dialog. Defaults to "No"."""
     if sys.platform == "win32":
@@ -49,7 +70,8 @@ def _ask(title, text):
                                                 MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_TOPMOST) == IDYES
     if sys.platform == "darwin":
         return _mac_dialog(title, text, ["No", "Yes"], "No", "caution") == "Yes"
-    return True                       # no dialog available: closing wins
+    answer = _linux_dialog("question", title, text)
+    return True if answer is None else answer       # no dialog available: closing wins
 
 
 def _error(title, text):
@@ -58,6 +80,16 @@ def _error(title, text):
         ctypes.windll.user32.MessageBoxW(None, text, title, 0x10)
     elif sys.platform == "darwin":
         _mac_dialog(title, text, ["OK"], "OK", "stop")
+    else:
+        _linux_dialog("error", title, text)
+
+
+def _run_in_browser(srv, url):
+    """Fallback without a program window: open Nib in the browser. Like server.py, Nib
+    exits once the browser tab is closed (never in the middle of a plot)."""
+    print(f"No program window available – opening Nib in the browser: {url}")
+    webbrowser.open(url)
+    S.watchdog(srv)                   # returns once the tab is closed and no plot is running
 
 
 def main():
@@ -101,9 +133,15 @@ def main():
             os.rename(old, storage)
         except OSError:
             storage = old
+    gui = {"win32": "edgechromium", "darwin": None}.get(sys.platform, "qt")
     try:
-        webview.start(private_mode=False, storage_path=storage,
-                      gui="edgechromium" if sys.platform == "win32" else None)
+        try:
+            webview.start(private_mode=False, storage_path=storage, gui=gui)
+        except Exception:
+            if sys.platform in ("win32", "darwin"):
+                raise
+            traceback.print_exc()
+            _run_in_browser(srv, f"http://127.0.0.1:{port}/")
     finally:
         try:
             S.APP.machine.disconnect()

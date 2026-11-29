@@ -1,7 +1,7 @@
 # Nib
 
 Custom control software for the UUNATeK 3.0 pen plotter (GRBL/FluidNC over USB/CH340).
-Runs on Windows and macOS. Light and dark theme (follows the system, or switch with the button at the top right).
+Runs on Windows, macOS and Linux. Light and dark theme (follows the system, or switch with the button at the top right).
 
 **Every control and setting explained: [USAGE.md](USAGE.md)** · What's new: [CHANGELOG.md](CHANGELOG.md)
 
@@ -38,10 +38,28 @@ Nib again:
 xattr -dr com.apple.quarantine /Applications/Nib.app
 ```
 
-**Updating:** replace `Nib.exe` or `Nib.app` with the new version – settings are kept.
+**Linux (x86-64; Ubuntu 22.04 or newer, or a distribution of the same age):** download
+`Nib-…-linux.tar.gz` and unpack it, e.g. to `~/Nib`:
+```
+tar -xzf Nib-*-linux.tar.gz -C ~
+~/Nib/Nib
+```
+Settings live in `~/.config/Nib`. The window uses Qt, which needs a few system libraries that most
+desktop installations already have. If they are missing, Nib opens in the browser instead;
+installing them gives you the window (Ubuntu/Debian; on releases before 24.04 the first one is
+called `libasound2`):
+```
+sudo apt install libasound2t64 libnss3 libnspr4 libxkbfile1 libxkbcommon-x11-0 libxcb-cursor0 \
+  libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-util1 libxcb-xkb1
+```
+The “Quit Nib?” question while plotting uses `zenity` or `kdialog` if one is installed.
+
+**Updating:** replace `Nib.exe`, `Nib.app` or the `Nib` folder with the new version – settings are kept.
 
 **Plotter connection:** USB. The plotter uses a CH340 chip: on Windows, install the CH340 driver if
 no COM port shows up; macOS supports it out of the box (the port looks like `/dev/cu.usbserial-…`).
+On Linux the port is `/dev/ttyUSB0` or `/dev/ttyACM0`, and your user needs permission to use it:
+`sudo usermod -aG dialout $USER` (Arch: group `uucp`), then log out and back in.
 
 Then follow [First test with the real plotter](#first-test-with-the-real-plotter) below.
 No plotter at hand? Choose the port **SIMULATOR** to try everything out.
@@ -56,6 +74,8 @@ For changing the code, or on an Intel Mac. Requires [Python 3](https://www.pytho
    - **macOS:** `Start Nib.command` (opens Nib in its own window), or `build_app.command` to build
      `Nib.app`. If macOS refuses to open the script, run it in Terminal from the Nib folder:
      `bash "Start Nib.command"`.
+   - **Linux:** `bash "Start Nib.sh"` (opens Nib in its own window), or `bash build_linux.sh` to build
+     `dist/Nib`. Needs Python's venv module (Ubuntu/Debian: `sudo apt install python3-venv`).
 
 **Version number:** `VERSION` in `server.py`; both build scripts take it from there.
 
@@ -68,7 +88,7 @@ Double-click **`Nib.exe`** (Windows) or **Nib.app** (macOS). Nib opens in its ow
 Nib asks first. Answering “Yes” aborts the plot and remembers the position so you can resume later.
 Settings (`settings.json`), the resume point (`job_state.json`) and the settings per file
 (`file_memory.json`) are stored next to the exe
-(macOS: in `~/Library/Application Support/Nib`).
+(macOS: in `~/Library/Application Support/Nib`, Linux: in `~/.config/Nib`).
 
 **Rebuilding the app** (after changing the code): double-click **`build_exe.bat`** (Windows) or
 **`build_app.command`** (macOS). It takes about a minute and puts a new `Nib.exe` / `Nib.app` into
@@ -139,11 +159,12 @@ The fine print is in [LICENSE.md](LICENSE.md) (PolyForm Noncommercial 1.0.0).
 | `svgload.py` | SVG import |
 | `optimize.py` | Path optimization |
 | `hatch.py` | Hatch fill for filled shapes, test strip |
-| `notify.py` | System notifications (Windows, macOS) |
+| `notify.py` | System notifications (Windows, macOS, Linux) |
 | `gcode.py` | Placement and G-code |
 | `mockgrbl.py` | Simulated plotter |
-| `app.py` | Program window (Nib.exe / Nib.app) |
+| `app.py` | Program window (Nib.exe / Nib.app / Linux) |
 | `build_exe.bat`, `Start Nib.bat` | Build / start on Windows (`version_info.py` adds the version to the exe) |
 | `build_app.command`, `Start Nib.command` | Build / start on macOS |
+| `build_linux.sh`, `Start Nib.sh` | Build / start on Linux |
 | `web/` | User interface (fonts: IBM Plex, SIL Open Font License, see `web/fonts/`) |
 | `settings.json`, `job_state.json`, `file_memory.json` | Saved settings, resume point and settings per file (created automatically) |

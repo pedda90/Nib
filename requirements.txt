@@ -2,3 +2,5 @@ pyserial>=3.5
 svgelements>=1.9
 numpy
 pywebview>=5
+# Linux: program window via Qt WebEngine (installed from pip, no system packages needed)
+pywebview[qt]>=5; sys_platform == "linux"
