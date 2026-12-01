@@ -687,6 +687,8 @@ class App:
             return None
         if st.get("hash") != self.doc["hash"]:
             return None
+        if st.get("sort_v", 1) != O.SORT_VERSION:
+            return None          # saved by a Nib that sorted differently: the order doesn't match
         if "path_key" not in st:
             # old state without fingerprint: only with exactly the same settings
             return st if st.get("opts") == self.doc["opts"] else None
@@ -725,7 +727,7 @@ class App:
             pass
         try:
             save_json(JOBSTATE_FILE, {
-                "path_key": key,
+                "path_key": key, "sort_v": O.SORT_VERSION,
                 "hash": self.doc["hash"], "opts": self.doc["opts"], "name": self.doc["name"],
                 "layer_ids": job.layer_ids, "layer": li, "path": pi,
                 "layer_name": job.layers[li]["name"] if li < len(job.layers) else "",

@@ -99,6 +99,11 @@ def _two_opt(out, order, start):
             break
 
 
+# Raise when sort_paths gives a different order for the same input, so that a resume point
+# saved by an older Nib isn't applied to a new order (1: greedy only, 2: + 2-opt, Nib 1.4).
+SORT_VERSION = 2
+
+
 def sort_paths(paths, start=(0.0, 0.0), with_index=False):
     """Greedy nearest neighbour with a grid index; paths may be reversed.
     With with_index=True the list of original indices is returned as well."""
