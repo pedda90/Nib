@@ -101,13 +101,38 @@ Each field shows its default below it; changed values are highlighted.
 | Setting | Default | Meaning |
 |---|---|---|
 | **Group layers by** | Automatic | *Color:* one layer per pen color. *Layer/group:* one layer per Illustrator layer. *Everything:* a single layer. *Automatic:* by color if the file has up to 12 colors (a single-color file becomes one layer with its Illustrator layers as sublayers), otherwise by layer. |
-| **Mode** | Standard | *Standard:* Nib cleans up the lines with the settings below. *Off – as in the file:* the lines are plotted unchanged and in the order of the file (no sorting, joining, simplifying or removing); the settings below are hidden. For files you've already optimized yourself, e.g. with vpype. Hatch fill still works; its lines come after the file's lines and aren't sorted either. |
+| **Mode** | Standard | *Standard:* Nib cleans up the lines with the settings below. *Off – as in the file:* the lines are plotted unchanged and in the order of the file (no sorting, joining, simplifying or removing); the settings below are hidden. For files you've already optimized yourself, e.g. with vpype. Hatch fill still works; its lines come after the file's lines and aren't sorted either. *vpype pipeline:* the lines go through [vpype](#vpype-pipelines) instead (see below). |
 | **Optimize order** | on | Sorts the lines so that travel moves are as short as possible. Saves the most time. |
 | **Join connecting lines** | on | Lines whose end is almost at the start of the next one are drawn in one stroke without lifting. |
 | **Remove duplicates** | on | Identical lines (e.g. exported twice from Illustrator) are drawn only once. |
 | **Join within** | 0.1 mm | Maximum gap for two lines to count as “connecting”. Larger = fewer lifts, but small gaps get bridged. |
 | **Simplify** | 0.02 mm | Removes points that deviate less than this from the line. Larger = faster, but curves get more angular. |
 | **Drop shorter than** | 0 mm | Lines shorter than this are not plotted (against dots and crumbs). |
+
+### vpype pipelines
+
+[vpype](https://github.com/abey79/vpype) is a free tool for plotter files with many more
+optimizations (and much more). With **Mode: vpype pipeline**, Nib hands all lines – including hatch
+fill – to vpype and plots what comes back; colours, layers and sublayers stay as they are.
+
+- **Installing vpype:** vpype isn't part of Nib, it is a separate program and needs Python
+  3.11–3.13 (not 3.14). The simplest way, the same on Windows, macOS and Linux, is
+  [uv](https://docs.astral.sh/uv/): install uv, then run `uv tool install --python 3.13 vpype` –
+  uv fetches the right Python by itself. With pipx and Python 3.13 already installed:
+  `pipx install --python 3.13 vpype` (Windows: `py -3.13 -m pipx install vpype`).
+  Restart Nib afterwards. Nib looks for vpype on the PATH and in `~/.local/bin` (and on macOS/Linux
+  also `/opt/homebrew/bin`, `/usr/local/bin`); elsewhere, set the environment variable `NIB_VPYPE`
+  to the full path of the vpype program. Without vpype the mode shows *vpype – not installed*.
+- **Pipeline:** a text file (`.vpy`) with vpype commands, one per line, `#` starts a comment.
+  Two come with Nib: *Fast* (join touching lines, sort) and *Thorough* (also simplify, start closed
+  shapes where the pen arrives, sort with 2-opt – slower, shorter plots). **Open folder** shows the
+  folder (`vpype` next to `settings.json`); edit the files or add your own, then **Reload list** and
+  **Recalculate**. Example – drop lines under 1 mm and sort: `filter --min-length 1mm` and `linesort`.
+- Nib already reads the file and writes the G-code, so a pipeline contains only processing
+  commands – no `read`, `write` or `gwrite`. Commands that move lines to other layers or delete
+  layers (`lmove`, `ldelete`, …) don't fit, as Nib relies on its own layers.
+- If vpype isn't found or reports an error, Nib uses the standard optimization and shows vpype's
+  message.
 
 ---
 

@@ -240,8 +240,14 @@
         <label>Group layers by <span><select data-opt="group">
           <option value="auto">Automatic</option><option value="color">Color</option>
           <option value="layer">Layer/group</option><option value="none">Everything</option></select></span></label>
-        <label title="Standard: Nib sorts, joins and cleans up the lines. Off: the lines are plotted exactly as in the file, in its order – for files you've already optimized yourself (e.g. with vpype).">Mode <span><select data-opt="preset">
-          <option value="standard">Standard</option><option value="off">Off – as in the file</option></select></span></label>
+        <label title="Standard: Nib sorts, joins and cleans up the lines. Off: the lines are plotted exactly as in the file, in its order – for files you've already optimized yourself. vpype: the lines go through a vpype pipeline (needs vpype installed).">Mode <span><select data-opt="preset">
+          <option value="standard">Standard</option><option value="off">Off – as in the file</option>
+          <option value="vpype">vpype pipeline</option></select></span></label>
+        <div id="vpypeBox" hidden>
+          <label>Pipeline <span><select data-opt="vpype_file" id="vpypeFile"></select></span></label>
+          <div class="row2"><button id="btnVpypeFolder" title="Show the folder with the pipeline files (.vpy) – edit them or add your own">Open folder</button><button id="btnVpypeReload" title="Read the list of pipelines again, e.g. after adding a file">Reload list</button></div>
+          <p class="hint" id="vpypeHint"></p>
+        </div>
         <div id="optDetails">
           <label class="chk"><input type="checkbox" data-opt="sort"> Optimize order</label>
           <label class="chk"><input type="checkbox" data-opt="merge"> Join connecting lines</label>

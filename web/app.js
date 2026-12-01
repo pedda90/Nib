@@ -796,10 +796,31 @@ $("#showTravel").onchange = scheduleDraw;
 // ----------------------------------------------------------- settings
 // optimization mode "off": the detail settings don't apply, so they are hidden
 function syncOptPreset() {
-  const off = S.optimize.preset === "off";
-  $("#optDetails").hidden = off;
+  const off = S.optimize.preset === "off", vp = S.optimize.preset === "vpype";
+  $("#optDetails").hidden = off || vp;
+  $("#vpypeBox").hidden = !vp || !!(doc && doc.gcode);
   $("#optOffHint").hidden = !off || !!(doc && doc.gcode);   // G-code has its own hint
 }
+
+// vpype (optional, separate program): is it installed, which pipelines (.vpy) exist
+let VPYPE = { found: false, pipelines: [], folder: "" };
+async function loadVpype() {
+  const j = await api("/api/vpype");
+  if (j && !j.error) VPYPE = j;
+  const opt = $('[data-opt="preset"] option[value="vpype"]');
+  opt.textContent = VPYPE.found ? "vpype pipeline" : "vpype – not installed";
+  opt.disabled = !VPYPE.found && S.optimize.preset !== "vpype";
+  const sel = $("#vpypeFile");
+  sel.innerHTML = VPYPE.pipelines.map((n) => `<option value="${esc(n)}">${esc(n.replace(/\.vpy$/i, ""))}</option>`).join("");
+  sel.value = VPYPE.pipelines.includes(S.optimize.vpype_file) ? S.optimize.vpype_file : (VPYPE.pipelines[0] || "");
+  $("#vpypeHint").textContent = VPYPE.found
+    ? "The lines go through this vpype pipeline instead of Nib's own optimization. Pipelines are " +
+      "text files with vpype commands (.vpy) in the folder; edit them or add your own, then “Recalculate”."
+    : "vpype isn't installed, so the standard optimization is used. Install it with “uv tool install --python 3.13 vpype” " +
+      "(details in USAGE.md), then restart Nib.";
+}
+$("#btnVpypeFolder").onclick = () => api("/api/vpype/open", {});
+$("#btnVpypeReload").onclick = async () => { await loadVpype(); logLocal("info", `${VPYPE.pipelines.length} vpype pipeline(s) found.`); };
 
 function bindSettings() {
   $$("[data-set]").forEach((el) => {
@@ -1762,6 +1783,7 @@ function renderStatus() {
   S = await api("/api/settings");
   DEF = await api("/api/defaults");
   bindSettings();
+  await loadVpype();   // after bindSettings: fills the pipeline list and picks a valid entry
   updatePlaceInputs();
   await loadPorts();
   resizeCanvas(); fitView();

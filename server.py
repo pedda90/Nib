@@ -12,6 +12,7 @@ import json
 import mimetypes
 import os
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -26,6 +27,7 @@ import gcode as G
 import hatch as H
 import gcodeload as GL
 import optimize as O
+import vpypebridge as VP
 from notify import notify
 from grbl import Job, Machine, list_ports
 from svgload import load_svg
@@ -75,7 +77,8 @@ DEFAULTS = {
     },
     "paper": {"name": "A3 quer", "w": 420.0, "h": 297.0},
     "place": {"x": 10.0, "y": 10.0, "scale": 1.0, "rotate": 0},
-    "optimize": {"group": "auto", "preset": "standard", "simplify": 0.02, "merge_tol": 0.1, "min_len": 0.0,
+    "optimize": {"group": "auto", "preset": "standard", "vpype_file": "Fast.vpy",
+                 "simplify": 0.02, "merge_tol": 0.1, "min_len": 0.0,
                  "dedupe": True, "sort": True, "merge": True, "curve_step": 0.3},
     "job": {"pen_change": True, "go_home": True, "reverse": False, "notify": True},
 }
@@ -412,6 +415,13 @@ class App:
         layers = []
         okey = json.dumps({k: v for k, v in opts.items() if k not in ("fill", "fill_scale")}, sort_keys=True)
         cache = {}
+        warnings = list(self.raw.warnings)
+        # optimization mode "vpype": all layers go through vpype in one run (it starts slowly)
+        vtagged = vck = None
+        if opts.get("preset") == "vpype":
+            got = self._run_vpype(groups, order, mode, okey, cfg, fscale, warnings)
+            if got is not None:
+                vtagged, vck = got
         for i, key in enumerate(order):
             g = groups.get(key)
             if g is None:
@@ -422,10 +432,13 @@ class App:
             # optimize once with ALL sublayers together (independent of hiding);
             # hiding only filters afterwards – the order of the rest stays the same.
             c = cfg(key)
-            ck = (mode, key, okey, json.dumps(c, sort_keys=True) + (f"@{fscale:g}" if c["mode"] != "off" else ""))
-            tagged = self._opt_cache.get(ck)
-            if tagged is None:
-                tagged = O.optimize_tagged(g["paths"], g["tags"], opts, start=start)
+            if vtagged is not None:
+                ck, tagged = vck(key), vtagged[key]
+            else:
+                ck = (mode, key, okey, json.dumps(c, sort_keys=True) + (f"@{fscale:g}" if c["mode"] != "off" else ""))
+                tagged = self._opt_cache.get(ck)
+                if tagged is None:
+                    tagged = O.optimize_tagged(g["paths"], g["tags"], opts, start=start)
             cache[ck] = tagged
             vis = set(visible)
             paths = [p for t, p in tagged if t in vis]
@@ -454,12 +467,51 @@ class App:
             f"{l['id']}/{s['name']}" == h for l in layers for s in l["subs"]))
         with self.doc_lock:
             self.doc = {"name": self.file_name, "hash": self.file_hash, "bbox": bbox, "test": self.is_test,
-                        "layers": layers, "mode": mode, "warnings": list(self.raw.warnings),
+                        "layers": layers, "mode": mode, "warnings": warnings,
                         "opts": copy.deepcopy(opts) | ({"hidden": hidden_now} if hidden_now else {}),
                         "hidden": hidden_now,
                         "width_mm": self.raw.width_mm, "height_mm": self.raw.height_mm}
         self.remember(optimize=copy.deepcopy(opts), hidden=hidden_now)
         return self.doc_json(time.time() - t0, light=light)
+
+    def _run_vpype(self, groups, order, mode, okey, cfg, fscale, warnings):
+        """All layers through the chosen vpype pipeline, every Nib layer + sublayer as its own
+        vpype layer. Returns ({group key: [(sublayer, path)]}, cache key function), or None if
+        vpype can't be used – then the standard optimization applies and a note says why."""
+        def fail(msg):
+            warnings.append(f"{msg} – used the standard optimization instead.")
+            self.machine._log("warn", warnings[-1])
+            return None
+        try:
+            pipe = VP.pipeline_file(DATA, self.settings["optimize"].get("vpype_file", ""))
+            phash = VP.file_hash(pipe)
+        except (OSError, ValueError) as e:
+            return fail(f"vpype pipeline not usable ({e})")
+        keys = [k for k in order if k in groups]
+
+        def ck(key):
+            c = cfg(key)
+            return ("vpype", mode, key, okey, phash,
+                    json.dumps(c, sort_keys=True) + (f"@{fscale:g}" if c["mode"] != "off" else ""))
+        hit = {k: self._opt_cache.get(ck(k)) for k in keys}
+        if all(v is not None for v in hit.values()):
+            return hit, ck
+        ids, vlayers = {}, []
+        for k in keys:
+            by_sub = {}
+            for p, t in zip(groups[k]["paths"], groups[k]["tags"]):
+                by_sub.setdefault(t, []).append(p)
+            for sub, ps in by_sub.items():
+                ids[(k, sub)] = len(ids) + 1
+                vlayers.append((ids[(k, sub)], ps))
+        try:
+            res = VP.run(vlayers, pipe)
+        except RuntimeError as e:
+            return fail(str(e))
+        # sublayers one after the other (vpype sorts each of its layers on its own)
+        out = {k: [(sub, p) for sub in groups[k]["subs"] for p in res.get(ids.get((k, sub)), [])]
+               for k in keys}
+        return out, ck
 
     def doc_json(self, took=0.0, light=False):
         """Full reply: every path of a layer (hidden sublayers too) as 'all' plus 'tags'
@@ -986,6 +1038,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(APP.settings)
             if path == "/api/defaults":
                 return self._json(DEFAULTS)
+            if path == "/api/vpype":
+                exe = VP.find_vpype()
+                try:
+                    names = VP.pipelines(DATA)
+                except OSError:
+                    names = []
+                return self._json({"found": bool(exe), "path": exe or "", "pipelines": names,
+                                   "folder": os.path.join(DATA, "vpype")})
             if path == "/api/doc":
                 return self._json(APP.with_layer_memory(APP.doc_json()))
             return self._static(path)
@@ -1085,6 +1145,17 @@ class Handler(BaseHTTPRequestHandler):
             return {"ok": True}
         if path == "/api/disconnect":
             M.disconnect()
+            return {"ok": True}
+        if path == "/api/vpype/open":
+            # show the pipeline folder in the file manager (Nib runs on this computer)
+            folder = VP.pipeline_dir(DATA)
+            try:
+                if sys.platform == "win32":
+                    os.startfile(folder)
+                else:
+                    subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", folder])
+            except OSError as e:
+                return {"error": f"Couldn't open the folder {folder} ({e})"}
             return {"ok": True}
 
         if not M.connected:

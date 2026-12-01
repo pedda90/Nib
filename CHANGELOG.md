@@ -1,7 +1,7 @@
 # Changelog
 
 ## 1.4.0 – unreleased
-Nib now runs on Linux and can send finished G-code files.
+Nib now runs on Linux, can send finished G-code files and optimize with vpype.
 
 - **Linux version:** a ready-to-run build for Linux (x86-64), with its own program window like on
   Windows and macOS. Settings are stored in `~/.config/Nib`. If the system lacks the libraries for
@@ -12,6 +12,10 @@ Nib now runs on Linux and can send finished G-code files.
 - **G-code files:** **Open file** (formerly *Open SVG*) also takes finished G-code, e.g. from
   vpype-gcode. Nib sends its lines unchanged, with preview, limit check, progress and resuming per
   stroke – so Nib can be used purely as the sender.
+- **vpype pipelines:** a third optimization mode hands the lines to vpype (installed separately)
+  and runs a pipeline file (`.vpy`) on them. *Fast* and *Thorough* come with Nib; edit them or add
+  your own via **Open folder**. Colours, layers, sublayers and hatch fill stay intact. Without vpype,
+  or if it reports an error, Nib uses the standard optimization and says so.
 
 ## 1.3.3 – 2026-11-27
 Plot times per layer, and the clock stops when a plot ends.

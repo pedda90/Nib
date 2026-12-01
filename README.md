@@ -159,6 +159,7 @@ The fine print is in [LICENSE.md](LICENSE.md) (PolyForm Noncommercial 1.0.0).
 | `svgload.py` | SVG import |
 | `gcodeload.py` | Reading finished G-code files (sent unchanged) |
 | `optimize.py` | Path optimization |
+| `vpypebridge.py` | Optimization with vpype (optional, separate program) |
 | `hatch.py` | Hatch fill for filled shapes, test strip |
 | `notify.py` | System notifications (Windows, macOS, Linux) |
 | `gcode.py` | Placement and G-code |
