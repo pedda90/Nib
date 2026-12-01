@@ -1,7 +1,7 @@
 # Changelog
 
-## 1.4.0 – unreleased
-Nib now runs on Linux, can send finished G-code files and optimize with vpype.
+## 1.4.0 – 2026-12-01
+Nib now runs on Linux, sends finished G-code files, optimizes with vpype if you like, and plots with less pen-up travel.
 
 - **Linux version:** a ready-to-run build for Linux (x86-64), with its own program window like on
   Windows and macOS. Settings are stored in `~/.config/Nib`. If the system lacks the libraries for
@@ -11,7 +11,7 @@ Nib now runs on Linux, can send finished G-code files and optimize with vpype.
   less pen-up travel and fewer pen lifts on typical drawings, with exactly the same order on every
   run (thanks to walidaziz, PR #4). A plot interrupted with an older Nib can't be resumed after the
   update, as its lines now come in a different order; finish it before updating.
-- **Optimization mode:** *Standard* works as before; *Off – as in the file* plots the lines
+- **Optimization mode:** *Standard* is Nib's own optimization; *Off – as in the file* plots the lines
   unchanged and in the order of the file – for files you've already optimized yourself (e.g. with vpype).
 - **G-code files:** **Open file** (formerly *Open SVG*) also takes finished G-code, e.g. from
   vpype-gcode. Nib sends its lines unchanged, with preview, limit check, progress and resuming per
