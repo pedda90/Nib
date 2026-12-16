@@ -9,7 +9,8 @@ file sit in the bar above the preview. Drag the dividers to resize the side pane
 double-click a divider to restore the default. The layout is remembered.
 
 **Preview ink** (bar above the preview): **Ink: fineliner** shows transparent inks that mix where
-they overlap, like real fineliners. **Ink: opaque** shows gel or paint pens that cover what was
+they overlap, like real fineliners – between colours and within one colour, also where a line
+crosses itself (in big files only once you zoom in). **Ink: opaque** shows gel or paint pens that cover what was
 plotted before, so the layer order matters. The field next to it is the **pen tip width** in mm;
 lines are drawn exactly this wide. Both only change the preview, not the plot.
 

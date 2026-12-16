@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.1 – unreleased
+Overlapping strokes of the same colour are visible in the preview.
+
+- **Preview:** with *Ink: fineliner*, strokes now also get darker where they overlap within one
+  colour, not only between colours – including lines that cross or retrace themselves. In files with
+  more than 3000 lines per colour this shows once you zoom in.
+
 ## 1.4.0 – 2026-12-01
 Nib now runs on Linux, sends finished G-code files, optimizes with vpype if you like, and plots with less pen-up travel.
 

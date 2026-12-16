@@ -389,8 +389,11 @@ $("#penW").onchange = saveInkView;
    - the composites "cv" (ink) and "tc" (faded preview of what is still to come) are
      multiplied onto the sheet like ink: multiply with the colour, then a little opaque
      cover (INK_OPACITY) – the order of the colours matters for opaque pens.
+   - transparent pens darken where strokes of the same colour overlap: their "dn" is drawn
+     stroke by stroke, multiplied (strokeEach). Opaque pens and "td" are drawn in one go.
    - lines up to 1.5 px wide are drawn as 1 px hairlines: the canvas draws those about
-     seven times faster and at that size they look the same.
+     seven times faster and at that size they look the same. Big files then skip the
+     overlaps too, as they are too small to see.
    - while plotting, the colour in progress is left out of the composite: each newly
      finished path is drawn into its "dn" and erased from its "td" (< 1 ms) and both are
      put on screen directly, so the preview follows the pen live.
@@ -443,24 +446,142 @@ function doneState(l) {
   }
   return { key: `sel|${startSel.id}|${startSel.path}|${isReverse()}`, fn };
 }
+/* A stroke that crosses or retraces itself is one stroke() call, so it wouldn't get darker
+   there. selfPieces cuts it where it runs into itself: [{ pts, a, b }], a/b = the piece starts/
+   ends at a real pen end or sharp turn (round) instead of a cut (straight). w = pen width in
+   the units of p. Returns null if the path doesn't touch itself (by far the most common). */
+const pieceCache = new WeakMap();      // path -> { w, pieces }
+function selfPieces(p, w) {
+  const c = pieceCache.get(p);
+  if (c && c.w === w) return c.pieces;
+  const pieces = findPieces(p, w);
+  pieceCache.set(p, { w, pieces });
+  return pieces;
+}
+function findPieces(p, w) {
+  const n = p.length;
+  if (n < 6) return null;
+  // without turning by at least 110° in total a line can't come back to itself
+  const sharp = new Set();
+  let turn = 0, total = 0, pa = null;
+  for (let i = 2; i < n; i += 2) {
+    const dx = p[i] - p[i - 2], dy = p[i + 1] - p[i - 1], len = Math.hypot(dx, dy);
+    if (!len) continue;
+    total += len;
+    const a = Math.atan2(dy, dx);
+    if (pa !== null) {
+      let t = Math.abs(a - pa); if (t > Math.PI) t = 2 * Math.PI - t;
+      turn += t;
+      if (t > 1.95) sharp.add(i - 2);   // folds back on itself right at this point
+    }
+    pa = a;
+  }
+  if (turn < 1.92) return null;
+  // walk along the line in steps of half a pen width; a grid finds earlier points nearby
+  const step = w / 2, near2 = (0.9 * w) ** 2, gap = 1.6 * w;
+  const closed = Math.hypot(p[0] - p[n - 2], p[1] - p[n - 1]) < w / 2;
+  const cellKey = (x, y) => Math.floor(x / w) * 1048576 + Math.floor(y / w);
+  const out = [];
+  let grid = new Map(), cur = [p[0], p[1]], round = true, first = true;
+  const cut = (x, y, isSharp) => {
+    out.push({ pts: cur, a: round, b: isSharp });
+    cur = [x, y]; round = isSharp; grid = new Map(); first = false;
+  };
+  const hits = (x, y, at) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const cell = grid.get(cellKey(x + i * w, y + j * w));
+      if (!cell) continue;
+      for (let k = 0; k < cell.length; k += 3) {
+        if (at - cell[k + 2] <= gap || (cell[k] - x) ** 2 + (cell[k + 1] - y) ** 2 >= near2) continue;
+        if (closed && first && cell[k + 2] < gap && total - at < gap) continue;   // just closes the shape
+        return true;
+      }
+    }
+    return false;
+  };
+  let at = 0;
+  for (let i = 2; i < n; i += 2) {
+    const x0 = p[i - 2], y0 = p[i - 1], dx = p[i] - x0, dy = p[i + 1] - y0, len = Math.hypot(dx, dy);
+    if (!len) continue;
+    if (sharp.has(i - 2) && cur.length > 2) cut(x0, y0, true);
+    const m = Math.max(1, Math.ceil(len / step));
+    let lx = x0, ly = y0;
+    for (let k = 1; k <= m; k++) {
+      const x = x0 + dx * k / m, y = y0 + dy * k / m, pos = at + len * k / m;
+      if (hits(x, y, pos)) {
+        if (lx !== cur[cur.length - 2] || ly !== cur[cur.length - 1]) cur.push(lx, ly);
+        if (cur.length > 2) cut(lx, ly, false);
+      }
+      const key = cellKey(x, y), cell = grid.get(key);
+      if (cell) cell.push(x, y, pos); else grid.set(key, [x, y, pos]);
+      lx = x; ly = y;
+    }
+    cur.push(p[i], p[i + 1]);
+    at += len;
+  }
+  if (!out.length) return null;
+  out.push({ pts: cur, a: round, b: true });
+  return out;
+}
+// round pen end for a piece drawn with straight ends (x, y = end, fx, fy = its neighbour)
+function halfDisc(g, x, y, fx, fy, r) {
+  const a = Math.atan2(y - fy, x - fx);
+  g.beginPath(); g.arc(x, y, r, a - Math.PI / 2, a + Math.PI / 2); g.fill();
+}
+// draw paths one by one, multiplied: overlaps get darker like with a real fineliner
+function strokeEach(g, paths, place, lw, d) {
+  const W = g.canvas.width / d + lw, H = g.canvas.height / d + lw;
+  const w = inkView.penW / (S.place.scale || 1);          // pen width in the units of the paths
+  g.globalCompositeOperation = "multiply"; g.lineWidth = lw; g.fillStyle = g.strokeStyle;
+  const line = (p) => {                                   // null = outside the view
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const q = new Array(p.length);
+    for (let i = 0; i < p.length; i += 2) {
+      const [x, y] = toScreen(...place(p[i], p[i + 1]));
+      q[i] = x; q[i + 1] = y;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    if (x1 < -lw || y1 < -lw || x0 > W || y0 > H) return null;
+    g.beginPath(); g.moveTo(q[0], q[1]);
+    for (let i = 2; i < q.length; i += 2) g.lineTo(q[i], q[i + 1]);
+    return q;
+  };
+  for (const p of paths) {
+    if (!line(p)) continue;
+    const pieces = lw >= 1.5 ? selfPieces(p, w) : null;
+    if (!pieces) { g.stroke(); continue; }
+    for (const { pts, a, b } of pieces) {
+      const q = line(pts), n = pts.length;
+      if (!q) continue;
+      g.lineCap = a && b ? "round" : "butt"; g.stroke();
+      if (a && !b) halfDisc(g, q[0], q[1], q[2], q[3], lw / 2);
+      if (b && !a) halfDisc(g, q[n - 2], q[n - 1], q[n - 4], q[n - 3], lw / 2);
+    }
+    g.lineCap = "round";
+  }
+  g.globalCompositeOperation = "source-over";
+}
+const transparentInk = (l) => inkOpacity(l.color) < 0.5;
 function renderLayer(l, ds, d, base, vs) {
   let e = LC.get(l.id);
   if (!e) { e = { dn: mkCanvas(), td: mkCanvas() }; LC.set(l.id, e); }
   const place = makePlacer();
   const pDone = new Path2D(), pTodo = new Path2D();
   let nTodo = 0;
+  const lw = strokeWidth();
+  const each = transparentInk(l) && (lw >= 1.5 || l.paths.length <= 3000), done = [];
   l.paths.forEach((p, idx) => {
-    if (ds.fn === null || ds.fn(idx)) pathTo(pDone, p, place);
+    if (ds.fn === null || ds.fn(idx)) { if (each) done.push(p); else pathTo(pDone, p, place); }
     else { pathTo(pTodo, p, place); nTodo++; }
   });
-  const lw = strokeWidth();
   const g = prepCanvas(e.dn, d);
-  g.lineWidth = lw; g.strokeStyle = l.color; g.stroke(pDone);
+  g.lineWidth = lw; g.strokeStyle = l.color;
+  if (each) strokeEach(g, done, place, lw, d); else g.stroke(pDone);
   if (nTodo) {
     const t = prepCanvas(e.td, d);
     t.lineWidth = lw; t.strokeStyle = l.color; t.stroke(pTodo);
   } else if (e.td.width) { e.td.width = 0; }
-  Object.assign(e, { base, vs, hasTd: nTodo > 0, mark: jobMark() });
+  Object.assign(e, { base, vs, each, hasTd: nTodo > 0, mark: jobMark() });
   return e;
 }
 function travelPath(place) {
@@ -489,7 +610,7 @@ function ensureCache(d) {
     const l = doc.layers.find((x) => x.id === o.id);
     if (!l || !o.on || viewOff.has(l.id)) continue;
     const ds = doneState(l);
-    const base = [common, l._pv, l.color, ds.key].join("|");
+    const base = [common, l._pv, l.color, transparentInk(l), ds.key].join("|");
     const e = LC.get(l.id);
     if (!e || e.base !== base) dirty = true;
     want.push([l, ds, base]);
@@ -540,13 +661,14 @@ function addDonePaths(d) {
   if (rev ? mk.path > old.path : mk.path < old.path) { e.base = ""; return; }   // went backwards
   const [i0, i1] = rev ? [mk.path + 1, old.path + 1] : [old.path, mk.path];    // newly finished
   const place = makePlacer();
-  const add = new Path2D();
-  for (let idx = Math.max(0, i0); idx < Math.min(i1, l.paths.length); idx++) pathTo(add, l.paths[idx], place);
+  const add = new Path2D(), fresh = l.paths.slice(Math.max(0, i0), Math.max(0, i1));
+  for (const p of fresh) pathTo(add, p, place);
   const lw = strokeWidth();
   const g = e.dn.getContext("2d");
   g.setTransform(d, 0, 0, d, 0, 0); g.lineCap = "round"; g.lineJoin = "round";
   g.globalCompositeOperation = "source-over"; g.globalAlpha = 1;
-  g.lineWidth = lw; g.strokeStyle = l.color; g.stroke(add);
+  g.lineWidth = lw; g.strokeStyle = l.color;
+  if (e.each) strokeEach(g, fresh, place, lw, d); else g.stroke(add);
   if (e.hasTd) {                                   // erase it from the faded preview
     const t = e.td.getContext("2d");
     t.setTransform(d, 0, 0, d, 0, 0); t.lineCap = "round"; t.lineJoin = "round";
