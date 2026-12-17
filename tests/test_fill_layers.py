@@ -135,7 +135,7 @@ def test_closing_the_test_strip_without_a_file(tmp_path, monkeypatch):
     monkeypatch.setattr(S, "JOBSTATE_FILE", str(tmp_path / "job_state.json"))
     a = S.App()
     assert a.load_hatch_test({})["doc"]["test"] is True
-    assert a.close_hatch_test() == {"doc": None}
+    assert a.close_hatch_test()["doc"] is None
 
 
 def test_a_new_file_replaces_the_set_aside_one(app):

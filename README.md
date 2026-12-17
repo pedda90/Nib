@@ -99,6 +99,9 @@ this folder. On Windows the window needs the Edge WebView2 runtime, which Window
 Nib exits by itself when the browser window is closed, except while plotting.
 For development, `server.py --keep-running` turns that off.
 
+**On a computer next to the plotter:** Nib can run there as a server and be used from any device in
+your network, with a password – see [USAGE.md](USAGE.md#using-nib-from-other-devices).
+
 **Important:** close the UUNA software first. Only one program can use the plotter's port at a time.
 
 ## First test with the real plotter
@@ -163,10 +166,13 @@ The fine print is in [LICENSE.md](LICENSE.md) (PolyForm Noncommercial 1.0.0).
 | `hatch.py` | Hatch fill for filled shapes, test strip |
 | `notify.py` | System notifications (Windows, macOS, Linux) |
 | `gcode.py` | Placement and G-code |
+| `access.py` | Password and sign-in for access from the network |
 | `mockgrbl.py` | Simulated plotter |
 | `app.py` | Program window (Nib.exe / Nib.app / Linux) |
 | `build_exe.bat`, `Start Nib.bat` | Build / start on Windows (`version_info.py` adds the version to the exe) |
 | `build_app.command`, `Start Nib.command` | Build / start on macOS |
+| `autostart_mac.command` | Nib as a server that starts with a Mac |
 | `build_linux.sh`, `Start Nib.sh` | Build / start on Linux |
 | `web/` | User interface (fonts: IBM Plex, SIL Open Font License, see `web/fonts/`) |
 | `settings.json`, `job_state.json`, `file_memory.json` | Saved settings, resume point and settings per file (created automatically) |
+| `access.json` | Password for network access, as a hash (created by `server.py --set-password`) |

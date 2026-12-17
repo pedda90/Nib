@@ -1,8 +1,16 @@
 # Changelog
 
 ## 1.4.1 – unreleased
-Overlapping strokes of the same colour are visible in the preview.
+Nib can run on a computer next to the plotter and be used from other devices in the network.
 
+- **Network access:** started with `server.py --lan`, Nib can be opened from other computers, tablets
+  and phones at home, protected by a password (`server.py --set-password`). Without `--lan`
+  nothing changes: Nib is reachable from its own computer only.
+- **Progress page** for phones and tablets: percentage, time left, current pen, pen changes and
+  errors. It only shows, it can't control anything.
+- **Automatic start on a Mac:** `autostart_mac.command` sets Nib up to start with the Mac.
+- With Nib open on several devices, the others reload when one of them opens a file or changes the
+  drawing, and a plot can't be started from an outdated page.
 - **Preview:** with *Ink: fineliner*, strokes now also get darker where they overlap within one
   colour, not only between colours – including lines that cross or retrace themselves. In files with
   more than 3000 lines per colour this shows once you zoom in.

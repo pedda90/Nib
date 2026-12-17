@@ -1,17 +1,24 @@
 """Nib – local web server for the GRBL pen plotter.
 
 Start:  python server.py           (opens the browser at http://127.0.0.1:8765)
+        python server.py --lan     (also reachable from other devices in the network, see USAGE.md)
 """
 from __future__ import annotations
 
 import copy
+import errno
+import getpass
 import hashlib
 import hmac
 import io
 import json
+import math
 import mimetypes
 import os
+import re
 import secrets
+import socket
+import socketserver
 import subprocess
 import sys
 import threading
@@ -23,6 +30,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 import numpy as np
 
+import access
 import gcode as G
 import hatch as H
 import gcodeload as GL
@@ -55,6 +63,7 @@ WEB = os.path.join(RES, "web")
 SETTINGS_FILE = os.path.join(DATA, "settings.json")
 JOBSTATE_FILE = os.path.join(DATA, "job_state.json")
 MEMORY_FILE = os.path.join(DATA, "file_memory.json")   # settings per SVG file, see App._restore
+ACCESS_FILE = os.path.join(DATA, "access.json")         # password for access from the network
 MEMORY_MAX = 1000                                     # files remembered (the oldest are dropped)
 PORT = 8765
 
@@ -235,6 +244,7 @@ class App:
         self.file_hash = ""
         self.doc = None           # processed layers
         self.doc_lock = threading.Lock()
+        self.doc_rev = 0          # counts every change of doc, so other open pages notice it
         self.hidden = set()       # hidden sublayers "L<i>/<name>"
         self._opt_cache = {}      # (mode, layer, options) -> [(sublayer, path)], all sublayers together
         self._all_cache = {}      # id(tagged) -> (tagged, rounded flat paths) for the JSON reply
@@ -323,6 +333,7 @@ class App:
                         "layers": [layer], "mode": "gcode", "warnings": list(gf.warnings),
                         "opts": {"gcode": True}, "hidden": [], "width_mm": None, "height_mm": None,
                         "gcode": True, "resumable": gf.resumable}
+            self.doc_rev += 1
         return self.doc_json(time.time() - t0)
 
     def process(self, opts, hidden=None, light=False):
@@ -471,6 +482,7 @@ class App:
                         "opts": copy.deepcopy(opts) | ({"hidden": hidden_now} if hidden_now else {}),
                         "hidden": hidden_now,
                         "width_mm": self.raw.width_mm, "height_mm": self.raw.height_mm}
+            self.doc_rev += 1
         self.remember(optimize=copy.deepcopy(opts), hidden=hidden_now)
         return self.doc_json(time.time() - t0, light=light)
 
@@ -516,9 +528,10 @@ class App:
     def doc_json(self, took=0.0, light=False):
         """Full reply: every path of a layer (hidden sublayers too) as 'all' plus 'tags'
         (index into 'subnames'); the visible 'paths' are derived from it on the client."""
-        d = self.doc
+        with self.doc_lock:
+            d, rev = self.doc, self.doc_rev
         if d is None:
-            return {"doc": None}
+            return {"doc": None, "rev": rev}
         layers = []
         for l in d["layers"]:
             base = {k: v for k, v in l.items() if k not in ("paths", "tagged")}
@@ -528,7 +541,7 @@ class App:
                 base["tags"] = [ix[t] for t, _ in l["tagged"]]
             layers.append(base)
         return {"doc": {k: v for k, v in d.items() if k != "layers"} | {"layers": layers},
-                "took": round(took, 2), "resume": self.resume_info()}
+                "took": round(took, 2), "resume": self.resume_info(), "rev": rev}
 
     def _flat_all(self, tagged):
         """Paths as flat [x0, y0, x1, y1, …] rounded to 0.01 mm – computed once per
@@ -568,7 +581,8 @@ class App:
             if self._stash is None:
                 self.raw = self.doc = None
                 self.file_name = self.file_hash = ""
-                return {"doc": None}
+                self.doc_rev += 1
+                return {"doc": None, "rev": self.doc_rev}
             self.raw, self.file_name, self.file_hash, self.hidden, self._bbox = self._stash
             self._stash = None
         return self.with_layer_memory(self.process(self.settings["optimize"]))
@@ -744,6 +758,8 @@ class App:
             return {"error": "Plotter not connected"}
         if self.doc is None:
             return {"error": "No file loaded"}
+        if body.get("rev") is not None and body["rev"] != self.doc_rev:
+            return {"error": "The drawing was changed on another device – reload this page (F5) first"}
         m = self.settings["machine"]
         place = body.get("place", self.settings["place"])
         by_id = {l["id"]: l for l in self.doc["layers"]}
@@ -822,6 +838,8 @@ class App:
         job.place = place
         job.reverse = reverse
         job.file_name = self.doc["name"]
+        job.paths = [l["paths"] for l in layers]
+        job.mset = dict(m)
         job.lost0 = self.machine.lost_acks_total
         try:                                   # the client's time estimate at the start, for the summary
             job.estimate = float(body["estimate"]) if body.get("estimate") is not None else None
@@ -903,6 +921,25 @@ class App:
             "ended": time.strftime("%H:%M"),
         }
 
+    def view_info(self):
+        """What the progress page (view.html) shows – no paths, no settings."""
+        st, job = self.machine.status(), self.job
+        out = {"connected": st["connected"], "machine": st["state"], "file": self.file_name, "job": None}
+        if job is None:
+            return out
+        li = min(job.layer_idx, len(job.layers) - 1)
+        elapsed = job.elapsed()
+        frac, left = plot_progress(job, elapsed)
+        sm = getattr(job, "summary", None)
+        out["file"] = job.file_name if job.state in ("running", "paused", "pen_change") else (
+            self.file_name or job.file_name)
+        out["job"] = {
+            "file": job.file_name, "state": job.state, "message": job.message, "layer": li,
+            "layers": [{"name": str(l["name"]).split("  ")[0], "color": l["color"]} for l in job.layers],
+            "frac": frac, "left": left, "elapsed": elapsed, "errors": job.errors,
+            "ended": sm["ended"] if sm else "", "draw_m": sm["draw_m"] if sm else None}
+        return out
+
     def job_info(self):
         if not self.job:
             return None
@@ -912,6 +949,49 @@ class App:
         info["reverse"] = getattr(self.job, "reverse", False)
         info["summary"] = getattr(self.job, "summary", None)
         return info
+
+
+def _layer_weights(paths, scale, m):
+    """Rough plot time (s) up to the end of each path, starting with 0: length, travel, pen lifts."""
+    fd, ft = max(float(m["feed_draw"]), 1) / 60, max(float(m["feed_travel"]), 1) / 60
+    lift = (2 * abs(float(m["z_down"]) - float(m["z_up"])) / (max(float(m["z_feed"]), 1) / 60)
+            + float(m.get("pen_up_delay", 0)) + float(m.get("pen_down_delay", 0)) + 0.05)
+    out, prev = np.zeros(len(paths) + 1), None
+    for i, p in enumerate(paths):
+        t = O.path_length(p) * scale / fd + lift
+        if prev is not None:
+            t += math.dist(prev, p[0]) * scale / ft
+        prev = p[-1]
+        out[i + 1] = t
+    return np.cumsum(out)
+
+
+def plot_progress(job, elapsed):
+    """(part done 0..1, seconds left) of a job. The time left starts from the estimate made when
+    the plot began and follows the measured speed more and more."""
+    cums = getattr(job, "weights", None)
+    if cums is None:
+        scale = float((job.place or {}).get("scale", 1.0))
+        cums = job.weights = [_layer_weights(p, scale, job.mset) for p in job.paths]
+
+    def drawn(li, path):
+        """Share of layer li (s) that lies before the given path."""
+        c = cums[li]
+        if job.reverse:
+            return float(c[-1] if path is None else c[-1] - c[min(len(c) - 1, max(0, path + 1))])
+        return float(0 if path is None else c[min(len(c) - 1, max(0, path))])
+
+    total = sum(float(c[-1]) for c in cums)
+    if job.state == "done" or total <= 0:
+        return 1.0, 0.0
+    start = sum(float(c[-1]) for c in cums[:job.start_layer]) + drawn(job.start_layer, job.start_path)
+    done = sum(float(c[-1]) for c in cums[:job.layer_idx]) + drawn(job.layer_idx, job.path_idx)
+    factor = job.estimate / (total - start) if job.estimate and total > start else 1.15
+    since = done - start
+    if elapsed > 45 and since > 30:
+        w = min(1.0, since / 240)
+        factor = factor * (1 - w) + elapsed / since * w
+    return min(1.0, done / total), max(0.0, total - done) * factor
 
 
 APP = App()
@@ -924,6 +1004,7 @@ NO_POLL_LIMIT = 180  # s without a heartbeat (crash; background tabs poll only r
 
 class Handler(BaseHTTPRequestHandler):
     server_version = f"Nib/{VERSION}"
+    timeout = 60              # s without any data before a connection is dropped
 
     def log_message(self, *a):
         pass
@@ -936,21 +1017,31 @@ class Handler(BaseHTTPRequestHandler):
         super().end_headers()
 
     # ------------------------------------------------------------ access check
-    def _origins(self):
+    # Two ways in: this computer's own browser, as always without a password – and, only with
+    # --lan, any other device after signing in (see access.py).
+    def _own_origins(self):
         port = self.server.server_address[1]
         return {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
 
-    def _allowed_host(self):
-        """Host must be our own address. A different name means DNS rebinding:
-        a foreign site pointing its own domain at 127.0.0.1 to read Nib's pages."""
+    def _is_local(self):
+        """This computer's own browser. The Host must be our own address, too: a different name
+        means DNS rebinding – a foreign site pointing its own domain at 127.0.0.1 to read
+        Nib's pages."""
         host = (self.headers.get("Host") or "").lower()
-        return f"http://{host}" in self._origins()
+        return access.is_this_computer(self.client_address[0]) and f"http://{host}" in self._own_origins()
+
+    def _origin_ok(self):
+        """If the browser names an origin, it must be Nib's own page."""
+        origin = self.headers.get("Origin")
+        if origin is None:
+            return True
+        if self._is_local():
+            return origin in self._own_origins()
+        return origin.lower() == "http://" + (self.headers.get("Host") or "").lower()
 
     def _allowed_api(self, query):
-        """API calls need the token (header, or ?token= for navigator.sendBeacon) and,
-        if the browser names an origin, it must be Nib's own page."""
-        origin = self.headers.get("Origin")
-        if origin is not None and origin not in self._origins():
+        """API calls need the token (header, or ?token= for navigator.sendBeacon)."""
+        if not self._origin_ok():
             return False
         sent = self.headers.get("X-Nib-Token") or (parse_qs(query).get("token") or [""])[0]
         return hmac.compare_digest(sent.encode(), TOKEN.encode())
@@ -994,14 +1085,58 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def _check(self, url):
-        """True if the request may proceed; otherwise a 403 has been sent."""
-        if not self._allowed_host():
-            self._deny("wrong Host")
-            return False
+        """True if the request may proceed; otherwise it has been answered."""
+        if not self._is_local():
+            data = getattr(self.server, "access", None)
+            if data is None:
+                self._deny("wrong Host")
+                return False
+            if access.is_internet(self.client_address[0]):
+                self._deny("from the internet")
+                return False
+            if url.path == "/login":
+                if self.command == "POST":
+                    self._login(data)
+                    return False
+                return True
+            if not access.signed_in(data, self.headers.get("Cookie")):
+                if self.command == "GET" and url.path in ("/", "/view"):
+                    self._redirect("/login" + ("?next=/view" if url.path == "/view" else ""))
+                    return False
+                if not (self.command == "GET" and re.fullmatch(r"/style\.css|/fonts/[\w-]+\.woff2", url.path)):
+                    self._deny("not signed in")
+                    return False
         if url.path.startswith("/api/") and not self._allowed_api(url.query):
             self._deny("missing/invalid token or foreign Origin")
             return False
         return True
+
+    def _redirect(self, to, cookie=None):
+        self.send_response(303)
+        self.send_header("Location", to)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+
+    def _login(self, data):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if not 0 <= n <= 4096 or not self._origin_ok():
+            self._deny("bad sign-in request")
+            return
+        form = parse_qs(self._body().decode("utf-8", "replace"))
+        view = (form.get("next") or [""])[0] == "/view"
+        addr = self.client_address[0]
+        res = access.check_password(data, (form.get("password") or [""])[0], addr)
+        if res == "ok":
+            self._redirect("/view" if view else "/", access.new_cookie(data))
+            return
+        print(f"Sign-in refused ({res}) from {addr}")
+        self._redirect(f"/login?error={res}" + ("&next=/view" if view else ""))
 
     def _json(self, obj, code=200):
         data = json.dumps(obj, ensure_ascii=False).encode()
@@ -1032,8 +1167,10 @@ class Handler(BaseHTTPRequestHandler):
                                    "area": allowed_area(APP.settings["machine"], APP.machine),
                                    "mset": APP.settings["machine"],
                                    "vmax": speed_limits(APP.machine.fw),
-                                   "done": APP.done_marks(),
+                                   "done": APP.done_marks(), "rev": APP.doc_rev,
                                    "log": APP.machine.log_since(since)})
+            if path == "/api/view":
+                return self._json(APP.view_info())
             if path == "/api/ports":
                 return self._json({"ports": list_ports()})
             if path == "/api/settings":
@@ -1056,15 +1193,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"error": str(e)}, 500)
 
     def _static(self, path):
-        if path == "/":
-            path = "/index.html"
+        path = {"/": "/index.html", "/view": "/view.html", "/login": "/login.html"}.get(path, path)
         fp = os.path.normpath(os.path.join(WEB, path.lstrip("/")))
         if not fp.startswith(WEB) or not os.path.isfile(fp):
             self.send_error(404)
             return
         with open(fp, "rb") as f:
             data = f.read()
-        if path == "/index.html":
+        if path in ("/index.html", "/view.html"):
             data = data.replace(TOKEN_PLACEHOLDER, TOKEN.encode())
         self.send_response(200)
         ctype = mimetypes.guess_type(fp)[0] or "application/octet-stream"
@@ -1151,6 +1287,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/vpype/open":
             # show the pipeline folder in the file manager (Nib runs on this computer)
             folder = VP.pipeline_dir(DATA)
+            if not self._is_local():
+                return {"error": f"The folder is on the computer Nib runs on: {folder}"}
             try:
                 if sys.platform == "win32":
                     os.startfile(folder)
@@ -1325,17 +1463,44 @@ def watchdog(srv):
 class _Server(ThreadingHTTPServer):
     # bind the port exclusively: on Windows SO_REUSEADDR would otherwise let a second
     # Nib bind the same port – requests then end up at the wrong program.
-    allow_reuse_address = False
+    # (elsewhere SO_REUSEADDR only allows a restart right after Nib was closed)
+    allow_reuse_address = sys.platform != "win32"
+    access = None             # password data (access.load) while reachable from the network
 
     def server_bind(self):
-        import socket
         if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-        super().server_bind()
+        if self.address_family == socket.AF_INET6:
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)    # IPv4 as well
+        port = self.server_address[1]
+        if port and self.allow_reuse_address:
+            # macOS lets "all addresses" and "127.0.0.1" share a port: look for a running Nib first
+            with socket.socket() as probe:
+                probe.settimeout(1)
+                if probe.connect_ex(("127.0.0.1", port)) == 0:
+                    raise OSError(errno.EADDRINUSE, f"Port {port} is already in use – is Nib already running?")
+        # not HTTPServer.server_bind(): its name lookup can take half a minute on macOS
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "localhost", self.server_address[1]
 
 
-def make_server(port=PORT, fallback=False):
-    """Create the HTTP server. With fallback=True a free port is used if the port is taken."""
+class _LanServer(_Server):
+    # IPv6 too: some routers hand out only IPv6 addresses for the names of devices at home
+    address_family = socket.AF_INET6
+
+
+def make_server(port=PORT, fallback=False, lan=None):
+    """Create the HTTP server. With fallback=True a free port is used if the port is taken.
+    lan = password data (access.load): also reachable from other devices in the network."""
+    if lan:
+        try:
+            srv = _LanServer(("::", port), Handler)
+        except OSError as e:
+            if e.errno in (errno.EADDRINUSE, errno.EACCES):
+                raise
+            srv = _Server(("0.0.0.0", port), Handler)      # IPv6 switched off on this computer
+        srv.access = lan
+        return srv
     try:
         return _Server(("127.0.0.1", port), Handler)
     except OSError:
@@ -1344,17 +1509,41 @@ def make_server(port=PORT, fallback=False):
         return _Server(("127.0.0.1", 0), Handler)
 
 
+def ask_password():
+    """python server.py --set-password"""
+    print("Password for using Nib from other devices in your network (nothing is shown while you type).")
+    pw = getpass.getpass("New password: ")
+    if pw != getpass.getpass("Repeat it: "):
+        sys.exit("The two entries differ – nothing was changed.")
+    try:
+        access.set_password(ACCESS_FILE, pw)
+    except ValueError as e:
+        sys.exit(f"{e} Nothing was changed.")
+    print("Password saved. It applies from the next start with --lan; every device has to sign in again.")
+
+
 def main():
+    if "--set-password" in sys.argv:
+        ask_password()
+        return
     no_browser = "--no-browser" in sys.argv
     port = PORT
     if "--port" in sys.argv:
         port = int(sys.argv[sys.argv.index("--port") + 1])
-    srv = make_server(port)
+    lan = None
+    if "--lan" in sys.argv:
+        lan = access.load(ACCESS_FILE)
+        if lan is None:
+            print("No password set, so Nib stays reachable from this computer only. "
+                  "Set one with:  python server.py --set-password")
+    srv = make_server(port, lan=lan)
     url = f"http://127.0.0.1:{port}/"
     print(f"Nib running at {url}  (Ctrl+C to quit)")
+    if lan:
+        print(f"In the network: http://{socket.gethostname()}:{port}/  (progress only: /view)")
     if not no_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-    if "--keep-running" not in sys.argv:
+    if "--keep-running" not in sys.argv and "--lan" not in sys.argv:
         threading.Thread(target=watchdog, args=(srv,), daemon=True).start()
     try:
         srv.serve_forever()

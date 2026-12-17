@@ -268,6 +268,34 @@ handy when Nib is in the background or you're in another room.
 
 ---
 
+## Using Nib from other devices
+Nib can run on a computer next to the plotter (e.g. an old Mac Mini) while you use it from your PC
+and check on the plot with your phone. This needs Nib from source, see the [README](README.md#running-from-source).
+
+```
+python server.py --set-password
+python server.py --lan --no-browser
+```
+
+Then open `http://<name or IP of that computer>:8765` on the other device and sign in. A device
+stays signed in for 90 days; setting a new password signs out all of them. The plot keeps running when you
+close the page or switch your device off, and Nib doesn't exit by itself.
+
+- **PC:** the normal interface. Drop files into the window as usual; they are sent to the computer
+  Nib runs on.
+- **Phone and tablet:** open on a progress page (`/view`) with percentage, time left, current pen,
+  pen changes and errors. It controls nothing; **Open the full controls** leads to the normal interface.
+- If you open a file on one device, the others reload and show it too.
+
+**Start with a Mac:** `bash autostart_mac.command` asks for a password for Nib, then for the Mac password,
+and sets Nib up to start with the Mac, even if nobody logs in. `bash autostart_mac.command remove`
+undoes that. Messages go to `~/Library/Logs/Nib.log`.
+
+**Away from home:** use your router's VPN (e.g. WireGuard on a FRITZ!Box). **Never forward a port to
+Nib:** the connection isn't encrypted. Nib refuses requests from public IPv4 addresses for that reason.
+
+---
+
 ## Safe operation
 
 - **Always switch on in the corner** (carriage against both stops). Otherwise the limits are wrong.

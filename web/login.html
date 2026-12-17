@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nib – Sign in</title>
+<link rel="stylesheet" href="style.css">
+<script>
+  try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<style>
+  body { align-items: center; justify-content: center; padding: 20px; font-size: 16px; }
+  form { width: 100%; max-width: 340px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 24px; box-shadow: var(--shadow); }
+  h1 { margin: 0 0 18px; font-size: 22px; font-weight: 600; }
+  label { display: block; margin-bottom: 6px; color: var(--muted); }
+  input { width: 100%; height: 44px; padding: 0 12px; font-size: 16px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--field); }
+  button { width: 100%; height: 44px; margin-top: 14px; font-size: 16px; }
+  #error { margin: 12px 0 0; color: var(--bad); }
+</style>
+</head>
+<body>
+<form method="post" action="/login">
+  <h1>Nib</h1>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+  <input id="next" name="next" type="hidden">
+  <button class="primary">Sign in</button>
+  <p id="error" role="alert" hidden></p>
+</form>
+<script>
+  const q = new URLSearchParams(location.search), err = document.getElementById("error");
+  document.getElementById("next").value = q.get("next") || "";
+  const text = { wrong: "Wrong password.", wait: "Too many wrong passwords. Wait a minute, then try again." }[q.get("error")];
+  if (text) { err.textContent = text; err.hidden = false; }
+</script>
+</body>
+</html>

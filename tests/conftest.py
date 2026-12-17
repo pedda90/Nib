@@ -39,3 +39,4 @@ def _private_data_files(tmp_path, monkeypatch):
     monkeypatch.setattr(server, "SETTINGS_FILE", str(tmp_path / "settings.json"))
     monkeypatch.setattr(server, "JOBSTATE_FILE", str(tmp_path / "job_state.json"))
     monkeypatch.setattr(server, "MEMORY_FILE", str(tmp_path / "file_memory.json"))
+    monkeypatch.setattr(server, "ACCESS_FILE", str(tmp_path / "access.json"))

@@ -24,7 +24,14 @@ const AUTH = { "X-Nib-Token": TOKEN };
 let forbidden = false;     // the server no longer accepts this page's token (see onForbidden)
 const withToken = (path) => `${path}${path.includes("?") ? "&" : "?"}token=${encodeURIComponent(TOKEN)}`;
 
+// several devices can have Nib open: the server counts every change of the drawing
+let docRev = null;         // the count this page shows
+let docLoading = 0;        // requests under way that change the drawing
+const changesDoc = (path) => /^\/api\/(process|hatch_test)/.test(path);
+function tookRev(j) { if (j && typeof j.rev === "number") docRev = Math.max(docRev || 0, j.rev); }
+
 async function api(path, body) {
+  if (changesDoc(path)) docLoading++;
   try {
     const r = await fetch(path, body === undefined ? { headers: AUTH } : {
       method: "POST", headers: { ...AUTH, "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -35,10 +42,13 @@ async function api(path, body) {
     }
     const j = await r.json();
     if (j && j.error) logLocal("err", j.error);
+    tookRev(j);
     return j;
   } catch (e) {
     logLocal("err", "Can't reach the Nib server – is it still running?");
     return { error: String(e) };
+  } finally {
+    if (changesDoc(path)) docLoading--;
   }
 }
 const getPath = (o, p) => p.split(".").reduce((a, k) => (a ? a[k] : undefined), o);
@@ -1088,17 +1098,19 @@ async function uploadFile(f) {
   if (jobActive()) { logLocal("err", "You can't load a new file while plotting."); return; }
   if (!/\.(svg|gcode|gco|gc|nc|ngc|tap|cnc)$/i.test(f.name)) { logLocal("err", "Please choose an SVG or G-code file."); return; }
   $("#busy").hidden = false; $("#busy").textContent = `Processing “${f.name}”…`;
+  docLoading++;
   try {
     const r = await fetch("/api/upload", { method: "POST", headers: { ...AUTH, "X-Filename": encodeURIComponent(f.name) }, body: f });
     if (r.status === 403) { onForbidden(); return; }
     const j = await r.json();
     if (j.error) { logLocal("err", j.error); return; }
+    tookRev(j);
     const newFile = !doc || doc.hash !== j.doc.hash;
     setDoc(j, newFile);
     logLocal("info", `${f.name} loaded (${fmtNum(j.took, 1)} s)`);
   } catch (e) {
     logLocal("err", "Couldn't load the file: " + e);
-  } finally { $("#busy").hidden = true; }
+  } finally { docLoading--; $("#busy").hidden = true; }
 }
 
 // show the optimization defaults next to the fields
@@ -1516,7 +1528,7 @@ async function startPlot(layerIds, startLayer, startPath, reverse) {
   if (!layerIds.length) { logLocal("err", "No layer selected."); return; }
   if (!(st && st.zero_set) && !confirm("Is the origin set?\n\nThe pen should sit at the top-left corner of the sheet, and “Set origin” should have been pressed there.\n\nStart anyway?")) return;
   const estimate = estimateFrom(layerIds, startLayer, startPath, !!reverse);
-  const r = await api("/api/job/start", { layers: layerIds, start_layer: startLayer, start_path: startPath, place: S.place, reverse: !!reverse, estimate });
+  const r = await api("/api/job/start", { layers: layerIds, start_layer: startLayer, start_path: startPath, place: S.place, reverse: !!reverse, estimate, rev: docRev });
   if (r.ok) { resumeInfo = null; startSel = null; renderResume(); renderStartInfo(); }
 }
 $("#btnStart").onclick = () => {
@@ -1846,6 +1858,8 @@ async function poll() {
     const r = await fetch(`/api/status?log=${logSeq}`, { headers: AUTH });
     if (r.status === 403) { onForbidden(); return; }
     const j = await r.json();
+    // another device opened a file or changed the drawing: show that instead of the old one
+    if (docRev !== null && j.rev > docRev && !docLoading) { location.reload(); return; }
     st = j.machine;
     serverArea = j.area;
     // take over settings the server changed (firmware limits)
@@ -1902,8 +1916,17 @@ function renderStatus() {
 // --------------------------------------------------------------- Start
 (async function init() {
   applyTheme(theme);
-  S = await api("/api/settings");
-  DEF = await api("/api/defaults");
+  // the server may just be restarting: keep trying instead of showing an empty page
+  const load = async (path) => {
+    for (;;) {
+      const j = await api(path);
+      if (!j.error || forbidden) return j;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  };
+  S = await load("/api/settings");
+  DEF = await load("/api/defaults");
+  if (forbidden) return;
   bindSettings();
   await loadVpype();   // after bindSettings: fills the pipeline list and picks a valid entry
   updatePlaceInputs();

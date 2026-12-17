@@ -10,6 +10,8 @@
 <script>
   // Theme vor dem ersten Zeichnen setzen (kein Aufblitzen)
   try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
+  // phones and tablets get the progress page; its link leads back here
+  if (matchMedia("(pointer: coarse)").matches && !/[?&]full\b/.test(location.search)) location.replace("/view");
 </script>
 </head>
 <body>
