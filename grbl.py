@@ -45,6 +45,9 @@ class Machine:
         self.state = "Disconnected"
         self.mpos = [0.0, 0.0, 0.0]
         self.wco = [0.0, 0.0, 0.0]
+        self.wco_known = False    # the plotter has reported its origin offset since connecting
+        self.g54 = [0.0, 0.0, 0.0]    # offset stored permanently in the plotter (part of wco)
+        self.on_ready = None      # callback(): connected, settings and offsets have been read
         self.feed = 0
         self.status_seq = 0
         self.version = ""
@@ -89,6 +92,9 @@ class Machine:
         self.port = port
         self.banner_event.clear()
         self.zero_set = False
+        self.wco_known = False
+        self.g54 = [0.0, 0.0, 0.0]
+        self._params_quiet = True     # the answer to our own '$#' isn't shown in the log
         self.fw = {}
         self._bf_prev = None
         self._bf_asked = False
@@ -110,6 +116,7 @@ class Machine:
                               "and the UUNA software closed?")
         # read firmware settings (incl. max travel $130/$131)
         self.send("$$", tag=None)
+        self.send("$#", tag="params")
         return True
 
     def disconnect(self):
@@ -155,6 +162,8 @@ class Machine:
             try:
                 raw = self.ser.readline()
             except Exception as e:
+                if not self._running:
+                    break                  # our own disconnect closed the port: not an error
                 self._log("err", f"Read error: {e} – connection lost")
                 self._running = False
                 self.state = "Disconnected"
@@ -210,7 +219,11 @@ class Machine:
                     item = self.inflight.popleft() if self.inflight else None
                     self._last_ok_t = time.time()
                     self.cv.notify_all()
-                if line.startswith("error"):
+                if item and item[2] == "params":
+                    self._params_quiet = False
+                    if self.on_ready:
+                        self.on_ready()
+                elif line.startswith("error"):
                     sent = item[1] if item else "?"
                     msg = f"{line} at line: {sent}"
                     self._log("err", msg)
@@ -218,6 +231,8 @@ class Machine:
                         self.on_error(msg)
                 elif item and item[2] == "console":
                     self._log("ok", f"ok ({item[1]})")
+                if item and item[2] == "origin" and line == "ok":
+                    self.zero_set = True       # set by Nib itself, see App.set_home_origin()
                 if item and self.on_ack:
                     self.on_ack(item[2])
             elif line.startswith("ALARM"):
@@ -229,6 +244,14 @@ class Machine:
                     self.cv.notify_all()
                 if self.on_alarm:
                     self.on_alarm(line)
+            elif (p := re.match(r"^\[(G5[4-9]|G28|G30|G92|TLO|PRB):([^\]]*)\]$", line)):
+                if p.group(1) == "G54":
+                    try:
+                        self.g54 = ([float(x) for x in p.group(2).split(",")] + [0, 0, 0])[:3]
+                    except ValueError:
+                        pass
+                if not self._params_quiet:
+                    self._log("rx", line)
             elif line.startswith("[VER:"):
                 self.version = line[5:].split(":")[0].strip()
                 self.banner_event.set()
@@ -256,6 +279,7 @@ class Machine:
                 expected, self._expect_reset = self._expect_reset, False
                 if not expected:
                     self.zero_set = False      # the controller forgot the origin (G92)
+                    self.wco_known = False
                 self.banner_event.set()
                 self._log("info", f"Controller started: {line}")
                 if self.on_reset:
@@ -290,6 +314,7 @@ class Machine:
                 self.mpos = [(nums + [0, 0, 0])[i] + self.wco[i] for i in range(3)]
             elif k == "WCO":
                 self.wco = (nums + [0, 0, 0])[:3]
+                self.wco_known = True
             elif k in ("FS", "F"):
                 self.feed = nums[0]
 
@@ -494,6 +519,12 @@ class Machine:
             lines.append(f"G1 Z{z_up} F{int(z_feed)}")
         self.queue_lines(lines, None)
 
+    def no_origin(self):
+        """True if the plotter counts from where it was switched on: no origin was set, and
+        none is left in the controller from before Nib was restarted."""
+        return (self.connected and not self.zero_set and self.wco_known
+                and abs(self.wco[0] - self.g54[0]) < 0.01 and abs(self.wco[1] - self.g54[1]) < 0.01)
+
     def status(self):
         wpos = [round(self.mpos[i] - self.wco[i], 3) for i in range(3)]
         with self.lock:
@@ -507,6 +538,7 @@ class Machine:
                 "feed": self.feed,
                 "queued": len(self.pending),
                 "zero_set": getattr(self, "zero_set", False),
+                "no_origin": self.no_origin(),
                 "wco": [round(v, 3) for v in self.wco],
                 "fw_max": [self.fw.get(130), self.fw.get(131)] if getattr(self, "fw", None) else None,
                 "fw_soft_limits": bool(getattr(self, "fw", {}).get(20)),

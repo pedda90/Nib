@@ -130,7 +130,6 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; m
 .state.hold::before { background: var(--warn); }
 .state.alarm::before { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
 .state.alarm { color: var(--bad); }
-.sb-pos b { font: 500 12px var(--mono); color: var(--text); display: inline-block; min-width: 56px; }
 .sb-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-note.warn { color: var(--warn); }
 .sb-claim { font-style: italic; color: var(--faint); }
@@ -156,8 +155,7 @@ body.resizing.row, body.resizing.row * { cursor: row-resize !important; }
 section { padding: 14px 14px 16px; border-bottom: 1px solid var(--line); }
 section:last-child { border-bottom: 0; }
 h2 { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
-h2 small, h2 .h-val { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; color: var(--text); }
-h2 .h-val b { font: 600 13px var(--mono); }
+h2 small { margin-left: auto; text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; color: var(--text); }
 section.fold > h2 { cursor: pointer; user-select: none; margin: 0; }
 section.fold > h2::after { content: ""; width: 14px; height: 14px; margin-left: auto; opacity: .7; transition: transform .15s;
   background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m8 10 4 4 4-4'/%3E%3C/svg%3E") center/contain no-repeat; }
@@ -198,6 +196,15 @@ label:has(> small.def):not(.chk) { flex-wrap: wrap; row-gap: 0; }
 small.def { flex-basis: 100%; color: var(--faint); font-size: 10.5px; margin-top: -2px; }
 small.def.changed { color: var(--warn); }
 label.chk small.def { flex-basis: auto; margin-left: 2px; }
+
+/* ---------- position: stays visible while the panel scrolls */
+#position { position: sticky; top: 0; z-index: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+  margin: 0; padding: 10px 14px; background: var(--panel); border-bottom: 1px solid var(--line); }
+#position div { min-width: 0; }
+#position dt { font-size: 11px; font-weight: 600; color: var(--muted); }
+#position dd { margin: 0; font: 600 16px var(--mono); color: var(--text); white-space: nowrap; }
+
+#homeHint { margin: 0; padding: 10px 14px; background: var(--accent-soft); color: var(--accent-text); font-size: 12px; line-height: 1.45; }
 
 /* ---------- jog */
 .jogwrap { display: flex; justify-content: center; }

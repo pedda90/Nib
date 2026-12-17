@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="nib-token" content="__NIB_TOKEN__">
-<title>Nib – Progress</title>
+<title>Nib</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 22 5.2 11.6 8.4 2.5h7.2l3.2 9.1z' fill='%23e0502c'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 <script>
@@ -13,9 +13,9 @@
 <style>
   html, body { height: auto; min-height: 100%; }
   body { display: block; overflow: auto; font-size: 16px; }
-  main { max-width: 560px; margin: 0 auto; padding: 20px 18px 32px; }
-  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; }
-  header b { font-size: 20px; font-weight: 600; }
+  main { max-width: 560px; margin: 0 auto; padding: 10px 14px 14px; }
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  header b { font-size: 18px; font-weight: 600; }
   #machine { color: var(--muted); }
   #machine.bad { color: var(--bad); font-weight: 500; }
   #file { margin: 0 0 4px; font-size: 16px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
@@ -32,26 +32,120 @@
   #pens li.now { color: var(--text); font-weight: 600; }
   #pens i { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line2); }
   #pens span { flex: 1; overflow-wrap: anywhere; }
-  footer { margin-top: 28px; }
-  footer a { color: var(--accent-text); display: inline-block; padding: 10px 0; }
+  button { height: 52px; font-size: 16px; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  main .ic { width: 20px; height: 20px; }
+  main section { padding: 0; border: 0; }
+  #actions button, #controls button { border-color: var(--line2); }
+  #actions .primary, #controls .primary { border-color: transparent; }
+  #controls button:not(.primary, .accent, .danger, .hub) { background: var(--panel); }
+  nav { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 12px; padding: 3px; border-radius: 10px; background: var(--field); }
+  nav button { height: 36px; background: transparent; color: var(--muted); }
+  nav button[aria-selected="true"] { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+  .two, .three { display: grid; gap: 8px; margin-top: 8px; }
+  .two { grid-template-columns: repeat(2, minmax(0, 1fr)); } .three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #actions { margin-top: 22px; }
+  #actions .primary { grid-column: 1 / -1; }
+  #pos { margin: 0 0 10px; }
+  #pos div { display: flex; align-items: baseline; gap: 8px; }
+  #pos dt { color: var(--muted); font-size: 14px; }
+  #pos dd { margin: 0; font: 500 18px var(--mono); }
+  #controls button { height: 44px; padding: 0 6px; }
+  main .jog { gap: 6px; }
+  #controls .jog button { height: 50px; }
+  main .jog .ic { width: 24px; height: 24px; }
+  .jog .hub { background: var(--accent-soft); color: var(--accent-text); }
+  #steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(94px, 1.9fr); gap: 6px; margin: 12px 0; }
+  #steps button { padding: 0; }
+  #steps label { display: flex; align-items: center; margin: 0; padding-right: 10px; border: 1px solid var(--line2); border-radius: var(--radius); background: var(--field); color: var(--muted); }
+  #steps label:focus-within { border-color: var(--accent); }
+  #steps label.bad { border-color: var(--bad); }
+  #steps input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0 4px 0 8px; border: 0; outline: 0; background: none; color: var(--text); font: 500 16px var(--mono); text-align: right; }   /* under 16px iPhones zoom in */
+  #connect { margin-bottom: 10px; }
+  #homeHint { margin: 0 0 10px; padding: 8px 12px; border-radius: var(--radius); background: var(--accent-soft); color: var(--accent-text); font-size: 14px; line-height: 1.35; }
+  @media (max-width: 350px) { #controls button { font-size: 14px; gap: 5px; } #pos dd { font-size: 16px; } #pos div { gap: 5px; } }
+  #controls #steps button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+  #controls > .wide { width: 100%; }
+  #message { position: fixed; left: 18px; right: 18px; top: 12px; max-width: 524px; margin: 0 auto; padding: 14px 16px; border-radius: 10px; background: var(--text); color: var(--bg); }
+  #full { display: none; margin-top: 28px; padding: 10px 0; color: var(--accent-text); }
+  @media (min-width: 700px) and (min-height: 600px) { #full { display: inline-block; } }   /* tablets */
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3.5 11.5 12 4l8.5 7.5"/><path d="M6 9.5V20h4.5v-5.5h3V20H18V9.5"/></symbol>
+    <symbol id="i-penup" viewBox="0 0 24 24"><path d="m14 4 6 6-9 9H5v-6z"/><path d="M4 22h16" opacity=".45"/></symbol>
+    <symbol id="i-pendown" viewBox="0 0 24 24"><path d="m14 2 6 6-9 9H5v-6z"/><path d="M3 21c3-2 6 1 9-1s6-1 9 0"/></symbol>
+    <symbol id="i-origin" viewBox="0 0 24 24"><path d="M4 20V4M4 20h16"/><circle cx="4" cy="20" r="2.2" fill="currentColor"/><path d="M10 14l4-4M14 14V10h-4" opacity=".55"/></symbol>
+    <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></symbol>
+    <symbol id="i-machine" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 8h5V3"/><circle cx="5.5" cy="5.5" r="1" fill="currentColor"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z" fill="currentColor" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></symbol>
+  </defs>
+</svg>
 <main>
   <header><b>Nib</b><span id="machine"></span></header>
-  <p id="file"></p>
-  <h1 id="state">Loading…</h1>
-  <p id="note" role="status" hidden></p>
-  <div id="plot" hidden>
-    <div id="bar"><i></i></div>
-    <dl id="nums">
-      <div><dt>Done</dt><dd id="done"></dd></div>
-      <div><dt id="leftName">Time left</dt><dd id="left"></dd></div>
-      <div><dt>Plot time</dt><dd id="elapsed"></dd></div>
+  <nav role="tablist">
+    <button role="tab" id="tabPlot" aria-controls="plotPage" aria-selected="true">Plot</button>
+    <button role="tab" id="tabControls" aria-controls="controls" aria-selected="false">Controls</button>
+  </nav>
+
+  <section id="plotPage" role="tabpanel" aria-labelledby="tabPlot">
+    <p id="file"></p>
+    <h1 id="state">Loading…</h1>
+    <p id="note" role="status" hidden></p>
+    <div id="plot" hidden>
+      <div id="bar"><i></i></div>
+      <dl id="nums">
+        <div><dt>Done</dt><dd id="done"></dd></div>
+        <div><dt id="leftName">Time left</dt><dd id="left"></dd></div>
+        <div><dt>Plot time</dt><dd id="elapsed"></dd></div>
+      </dl>
+      <div id="actions" class="two">
+        <button id="continue" class="primary"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Continue – pen changed</button>
+        <button id="pause"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg>Pause</button>
+        <button id="resume" class="accent"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg>Resume</button>
+        <button id="stop" class="danger"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop</button>
+      </div>
+      <ul id="pens"></ul>
+    </div>
+  </section>
+
+  <section id="controls" role="tabpanel" aria-labelledby="tabControls" hidden>
+    <button id="connect" class="primary wide">Connect the plotter</button>
+    <p id="homeHint" role="status" hidden></p>
+    <dl id="pos" class="three">
+      <div><dt>X</dt><dd id="posX">–</dd></div><div><dt>Y</dt><dd id="posY">–</dd></div><div><dt>Z</dt><dd id="posZ">–</dd></div>
     </dl>
-    <ul id="pens"></ul>
-  </div>
-  <footer><a href="/?full">Open the full controls</a></footer>
+    <div class="three jog">
+      <button data-jog="-1,-1" aria-label="Up-left"><svg class="ic r315" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button data-jog="0,-1" aria-label="Up"><svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button data-jog="1,-1" aria-label="Up-right"><svg class="ic r45" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button data-jog="-1,0" aria-label="Left"><svg class="ic r270" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button id="goZero" class="hub" aria-label="Go to origin" title="Go to origin"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg></button>
+      <button data-jog="1,0" aria-label="Right"><svg class="ic r90" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button data-jog="-1,1" aria-label="Down-left"><svg class="ic r225" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button data-jog="0,1" aria-label="Down"><svg class="ic r180" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+      <button data-jog="1,1" aria-label="Down-right"><svg class="ic r135" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+    </div>
+    <div id="steps" role="group" aria-label="Jog distance in mm">
+      <button data-step="0.1">0.1</button><button data-step="1">1</button><button data-step="10">10</button><button data-step="50">50</button>
+      <label><input id="customStep" type="text" inputmode="decimal" enterkeyhint="done" autocomplete="off" aria-label="Your own jog distance in mm">mm</label>
+    </div>
+    <div class="two">
+      <button id="penUp"><svg class="ic" aria-hidden="true"><use href="#i-penup"/></svg>Pen up</button>
+      <button id="penDown"><svg class="ic" aria-hidden="true"><use href="#i-pendown"/></svg>Pen down</button>
+      <button id="zero" class="accent"><svg class="ic" aria-hidden="true"><use href="#i-origin"/></svg>Set origin</button>
+      <button id="unlock"><svg class="ic" aria-hidden="true"><use href="#i-unlock"/></svg>Unlock</button>
+      <button id="home"><svg class="ic" aria-hidden="true"><use href="#i-machine"/></svg>Machine home</button>
+      <button id="halt" class="danger"><svg class="ic" aria-hidden="true"><use href="#i-stop"/></svg>Stop movement</button>
+    </div>
+  </section>
+
+  <a id="full" href="/?full">Open the full view</a>
+  <p id="message" role="status" hidden></p>
 </main>
 <script>
 "use strict";
@@ -71,6 +165,7 @@ function note(text, bad) {
 }
 
 function show(v) {
+  showControls(v);
   const j = v.job, alarm = /^Alarm/.test(v.machine);
   $("#machine").textContent = !v.connected ? "Plotter not connected" : MACHINE[v.machine.split(":")[0]] || v.machine;
   $("#machine").className = alarm || !v.connected ? "bad" : "";
@@ -79,7 +174,7 @@ function show(v) {
   if (!j) {
     $("#state").textContent = "No plot running";
     note(alarm ? "The plotter reports an alarm." : "", true);
-    document.title = "Nib – Progress";
+    document.title = "Nib";
     return;
   }
   const active = ["running", "paused", "pen_change"].includes(j.state);
@@ -93,6 +188,10 @@ function show(v) {
   else if (j.state === "aborted") note(`${j.message}${j.ended ? ` (${j.ended})` : ""}. ${errors}`, true);
   else if (j.state === "done") note(`Finished${j.ended ? ` at ${j.ended}` : ""}${j.draw_m ? `, ${j.draw_m.toFixed(1)} m of line drawn` : ""}. ${errors}`, !!errors);
   else note(errors, true);
+  $("#actions").hidden = !active;
+  $("#continue").hidden = j.state !== "pen_change";
+  $("#pause").hidden = j.state !== "running";
+  $("#resume").hidden = j.state !== "paused";
   $("#bar i").style.width = `${(j.frac * 100).toFixed(1)}%`;
   $("#done").textContent = pct;
   $("#leftName").parentElement.hidden = !active;
@@ -109,6 +208,102 @@ function show(v) {
     return li;
   }));
 }
+
+// ---- controls
+async function send(path, body, done) {
+  let error = "";
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "X-Nib-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    if (r.status === 403) { location.reload(); return; }
+    error = (await r.json()).error || "";
+  } catch (e) { error = "No connection to Nib. Nothing was sent."; }
+  if (error || done) message(error || done);
+  poll();
+  setTimeout(poll, 400);           // the plotter reacts a moment later
+}
+let messageTimer = null;
+function message(text) {
+  $("#message").textContent = text;
+  $("#message").hidden = false;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => { $("#message").hidden = true; }, 5000);
+}
+
+const HOME_HINT = "Before you switch the plotter on, push the carriage into the back left corner. Once connected, machine home and origin are set there automatically.";
+const HOME_HINT_ON = "Was the carriage in the back left corner when you switched the plotter on? Then press the house: the pen moves a little away from the frame, and that point becomes the origin. If not, switch it off, push the carriage there and switch it on again.";
+function showControls(v) {
+  const state = v.job && v.job.state;
+  const plotting = state === "running" || state === "paused";      // a pen change allows most of it
+  const changing = state === "pen_change";
+  $("#connect").hidden = v.connected;
+  $("#pos").hidden = !v.connected;
+  const hint = !v.connected ? HOME_HINT : v.no_origin && !plotting && !changing ? HOME_HINT_ON : "";
+  $("#homeHint").hidden = !hint;
+  if ($("#homeHint").textContent !== hint) $("#homeHint").textContent = hint;
+  for (const [i, k] of ["X", "Y", "Z"].entries()) $(`#pos${k}`).textContent = v.connected ? v.pos[i].toFixed(1) : "–";
+  document.querySelectorAll("#controls [data-jog], #goZero, #penUp, #penDown, #zero").forEach((b) => { b.disabled = !v.connected || plotting; });
+  $("#home").disabled = $("#unlock").disabled = !v.connected || plotting || changing;
+  $("#halt").disabled = !v.connected;
+  $("#halt").lastChild.textContent = plotting || changing ? "Stop the plot" : "Stop movement";
+  halt = plotting || changing ? stopPlot : () => send("/api/reset", {}, "Stopped. The origin is kept.");
+}
+let halt = () => {};
+const stopPlot = () => { if (confirm("Stop the plot?\nYou can resume it later in the full view.")) send("/api/job/stop"); };
+$("#halt").onclick = () => halt();
+$("#stop").onclick = stopPlot;
+$("#pause").onclick = () => send("/api/job/pause");
+$("#resume").onclick = $("#continue").onclick = () => send("/api/job/resume");
+$("#goZero").onclick = () => send("/api/goto_zero");
+$("#penUp").onclick = () => send("/api/pen", { down: false });
+$("#penDown").onclick = () => send("/api/pen", { down: true });
+$("#zero").onclick = () => send("/api/zero", {}, "Origin set to the current position.");
+$("#unlock").onclick = () => send("/api/unlock");
+$("#home").onclick = () => send("/api/goto_machine_zero");
+$("#connect").onclick = async () => {
+  $("#connect").disabled = true;
+  try {
+    const r = await fetch("/api/settings", { headers: { "X-Nib-Token": TOKEN } });
+    await send("/api/connect", (await r.json()).connection);       // the port used last
+  } catch (e) { message("No connection to Nib. Nothing was sent."); }
+  $("#connect").disabled = false;
+};
+
+let step = 10;
+function setStep(v, typing) {
+  step = v;
+  if (!typing) $("#customStep").value = v;
+  $("#steps label").classList.remove("bad");
+  document.querySelectorAll("[data-step]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.step === v)));
+  try { localStorage.setItem("viewStep", String(v)); } catch (e) { /* storage blocked */ }
+}
+document.querySelectorAll("[data-step]").forEach((b) => { b.onclick = () => setStep(+b.dataset.step); });
+let saved = 0;
+try { saved = +localStorage.getItem("viewStep"); } catch (e) { /* storage blocked */ }
+setStep(saved > 0 ? saved : 10);
+$("#customStep").oninput = () => {
+  const v = parseFloat($("#customStep").value.replace(",", "."));
+  if (v > 0) setStep(v, true);
+  else $("#steps label").classList.add("bad");
+};
+$("#customStep").onfocus = () => $("#customStep").select();
+$("#customStep").onchange = () => setStep(step);            // shows the distance in use again
+$("#customStep").onkeydown = (e) => { if (e.key === "Enter") $("#customStep").blur(); };
+document.querySelectorAll("[data-jog]").forEach((b) => {
+  const [dx, dy] = b.dataset.jog.split(",").map(Number);
+  b.onclick = () => send("/api/jog", { x: dx * step, y: dy * step });
+});
+
+const onControls = () => location.hash === "#jog";
+function showTab() {
+  $("#plotPage").hidden = onControls();
+  $("#controls").hidden = !onControls();
+  $("#tabPlot").setAttribute("aria-selected", String(!onControls()));
+  $("#tabControls").setAttribute("aria-selected", String(onControls()));
+  poll();
+}
+$("#tabPlot").onclick = () => { location.hash = "plot"; };
+$("#tabControls").onclick = () => { location.hash = "jog"; };
+window.addEventListener("hashchange", showTab);
 
 let timer = null, busy = false;
 async function poll() {
@@ -127,11 +322,11 @@ async function poll() {
     note("No connection to Nib. These numbers may be out of date.", true);
   }
   busy = false;
-  timer = setTimeout(poll, 2000);
+  timer = setTimeout(poll, onControls() ? 700 : 2000);
 }
 // phones freeze pages in the background: refresh at once when it comes back
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
-poll();
+showTab();
 </script>
 </body>
 </html>

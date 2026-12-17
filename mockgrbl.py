@@ -17,7 +17,8 @@ class MockSerial:
         self._planner = queue.Queue(maxsize=15)
         self._inbuf = b""
         self.mpos = [0.0, 0.0, 0.0]
-        self.g92 = [0.0, 0.0, 0.0]
+        self.g92 = [0.0, 0.0, 0.0]    # offset from machine to sheet coordinates (G54 + G92)
+        self.g54 = [0.0, 0.0, 0.0]
         self.feed = 1000.0
         self.state = "Idle"
         self.hold = False
@@ -59,7 +60,7 @@ class MockSerial:
                         break
                 self.hold = False
                 self.state = "Idle"
-                self.g92 = [0.0, 0.0, 0.0]
+                self.g92 = list(self.g54)
                 self._inbuf = b""
                 self._rx = 0
                 while not self._lines.empty():
@@ -131,6 +132,10 @@ class MockSerial:
                       "$11=0.010", "$120=1000.000", "$121=1000.000", "$122=500.000"):
                 self._out.put((s + "\r\n").encode())
             self._out.put(b"ok\r\n")
+            return
+        if line == "$#":
+            self._out.put(("[G54:%.3f,%.3f,%.3f]\r\n" % tuple(self.g54)).encode())
+            self._out.put(b"[G92:0.000,0.000,0.000]\r\nok\r\n")
             return
         if line.startswith("$J="):
             line = line[3:]

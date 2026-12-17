@@ -142,3 +142,8 @@ def test_start_refused_if_drawing_changed(monkeypatch):
     app.doc, app.doc_rev = {"layers": []}, 3
     assert "another device" in app.start_job({"rev": 2})["error"]
     assert "No layer" in app.start_job({"rev": 3})["error"]
+
+
+def test_view_info_without_a_plot():
+    v = S.App().view_info()
+    assert v["job"] is None and v["connected"] is False and v["pos"] == [0, 0, 0] and v["zero_set"] is False

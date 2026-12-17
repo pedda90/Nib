@@ -6,8 +6,20 @@ Nib can run on a computer next to the plotter and be used from other devices in 
 - **Network access:** started with `server.py --lan`, Nib can be opened from other computers, tablets
   and phones at home, protected by a password (`server.py --set-password`). Without `--lan`
   nothing changes: Nib is reachable from its own computer only.
-- **Progress page** for phones and tablets: percentage, time left, current pen, pen changes and
-  errors. It only shows, it can't control anything.
+- **Page for phones and tablets:** *Plot* shows percentage, time left, current pen, pen changes and
+  errors, and can pause, resume or stop the plot. *Controls* has jogging, pen up/down, origin, unlock
+  and machine home.
+- **Distance to the frame:** *Machine home*, jogging and plots now stay 2 mm away from the frame at the
+  back left corner (*Machine* → *Edge distance*; 0 = as before). After
+  connecting, this point is set as the origin automatically, so the house and *Machine home* lead to the
+  same place until you use *Set origin*. A note reminds you to push the carriage into that corner before
+  switching the plotter on.
+- Resuming a plot asks first if the origin is no longer where it was when the plot was interrupted.
+- The pen position X/Y/Z is now shown at the top left and stays visible when scrolling.
+- *Max X / Max Y* is now the usable size from machine home, e.g. 420 × 297 for A3; the edge distance
+  is added by Nib.
+- Number fields: Enter finishes editing. Disconnecting no longer shows a red read error.
+- If Nib crashes inside a library, the reason now goes to the log.
 - **Automatic start on a Mac:** `autostart_mac.command` sets Nib up to start with the Mac.
 - With Nib open on several devices, the others reload when one of them opens a file or changes the
   drawing, and a plot can't be started from an outdated page.

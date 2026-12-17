@@ -21,12 +21,15 @@ as opaque – otherwise it couldn't be seen. White means plain paper. Preview on
 **Light/dark:** the button next to **STOP** at the top right cycles through *System* (follows Windows or macOS),
 *Light* and *Dark*. **Collapsing:** sections with an arrow in their title (e.g. *Speed & pen*, *Machine*,
 *Optimization*) open and close when you click the title; their state is remembered.
-**Status bar** (bottom): machine state, X/Y/Z position, whether an origin is set and, while plotting,
+**Status bar** (bottom): machine state, whether an origin is set and, while plotting,
 a short progress summary.
 
 ---
 
-## Jog (top left)
+## Position and jog (top left)
+
+At the very top: the pen position **X / Y / Z** in mm. It stays visible when you scroll the panel.
+X and Y are measured from the origin; Z is the pen height (0 = fully up, larger = lower).
 
 | Control | What it does |
 |---|---|
@@ -34,10 +37,9 @@ a short progress summary.
 | **Arrows** | Move the pen in X/Y. Movement stops automatically at the edge of the work area. |
 | **Pen up / Pen down** | Moves Z to the “Pen up (Z)” or “Pen down (Z)” height, e.g. to check that the pen touches down properly. |
 | **Set origin** | The current position becomes the corner of your sheet. Placement (X/Y) in the preview is measured from here. |
-| **House (center of the arrows)** | Returns to the point set with “Set origin”, with the pen raised. |
-| **Machine home** | Moves to the power-on position (corner). The origin you set is kept. |
+| **House (center of the arrows)** | Returns to the point set with “Set origin”, with the pen raised. After connecting, that is the same point as **Machine home**. |
+| **Machine home** | Moves to the back left corner where the plotter was switched on, keeping the **Edge distance** to the frame. After connecting, this is also the origin. An origin you set is kept. |
 | **Unlock** | After an alarm (e.g. a limit was hit) the plotter is locked. This clears the lock without losing the origin. |
-| **Pen height** | Shows the current Z height in mm (0 = fully up, larger = lower). |
 | **▲ 0.5 / ▲ 0.1 / ▼ 0.1 / ▼ 0.5** | Raise (▲) or lower (▼) the pen in small steps to set up the pen height. |
 | **Set as up / Set as down** | Stores the current Z height as “Pen up (Z)” or “Pen down (Z)”. |
 
@@ -83,11 +85,30 @@ about **23 minutes**.
 ## Machine (work area and limits)
 
 The plotter has no limit switches. It only knows how far it has moved **since it was switched on**.
-So the power-on position counts as **machine home**, and all limits are measured from there.
+So the power-on position counts as 0/0, and all limits are measured from there.
 
-- **Max X / Max Y:** size of the usable area from the power-on corner (dashed in the preview).
+**Every time you switch the plotter on:**
+
+1. Push the carriage into the **back left corner**, then switch the plotter on.
+2. Connect in Nib. Machine home and the origin are now both set to the same point, 2 mm away from the
+   frame. Nothing moves yet, so the position shows -2/-2; the **house** takes the pen to 0/0.
+3. Only if your sheet lies somewhere else: jog there and press **Set origin**. The house then returns to
+   the sheet, **Machine home** to the back left corner.
+
+If the plotter stayed on and only Nib was restarted, the origin you had set is kept.
+
+Nib can't detect where the carriage was when the plotter was switched on. If it wasn't in the corner,
+switch the plotter off, push the carriage there and switch it on again.
+
+- **Edge distance:** how far Machine home, jogging and plots stay away from the frame at that corner
+  (default 2 mm). Without it, the carriage would touch the frame at 0/0.
+
+- **Max X / Max Y:** size of the usable area from machine home (dashed in the preview), e.g. 420 × 297
+  for A3. The plotter firmware has to allow this size plus the edge distance, counted from the power-on corner.
   Jogging stops at the limit; plots and frames outside it are not started at all.
-- The firmware allows **420 × 297 mm**. A smaller value you enter is kept and never enlarged automatically on connect.
+- The UUNATEK firmware allows **420 × 297 mm** from the power-on corner, so with an edge distance of 1 mm
+  the pen moves 419 × 296 mm even with Max X/Y set to 420 × 297. A smaller value you enter is kept and never
+  enlarged automatically on connect.
 - **Enforce limits** should always be on.
 - **Invert X / Invert Y / Swap X/Y:** only needed if the arrows move in the wrong direction.
 
@@ -283,8 +304,11 @@ close the page or switch your device off, and Nib doesn't exit by itself.
 
 - **PC:** the normal interface. Drop files into the window as usual; they are sent to the computer
   Nib runs on.
-- **Phone and tablet:** open on a progress page (`/view`) with percentage, time left, current pen,
-  pen changes and errors. It controls nothing; **Open the full controls** leads to the normal interface.
+- **Phone and tablet:** open on their own page (`/view`). **Plot** shows percentage, time left, current
+  pen, pen changes and errors, with **Pause**, **Resume**, **Stop** and, at a pen change,
+  **Continue – pen changed**. **Controls** has the pen position, the jog arrows and distance (or type your own), pen up/down, **Set origin**,
+  **Unlock** and **Machine home**; they are locked while a plot is running. On tablets a link leads to the
+  normal interface.
 - If you open a file on one device, the others reload and show it too.
 
 **Start with a Mac:** `bash autostart_mac.command` asks for a password for Nib, then for the Mac password,

@@ -10,7 +10,7 @@
 <script>
   // Theme vor dem ersten Zeichnen setzen (kein Aufblitzen)
   try { const t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
-  // phones and tablets get the progress page; its link leads back here
+  // phones and tablets get their own page; on tablets a link there leads back here
   if (matchMedia("(pointer: coarse)").matches && !/[?&]full\b/.test(location.search)) location.replace("/view");
 </script>
 </head>
@@ -75,6 +75,12 @@
 <main class="layout">
   <!-- left: machine control -->
   <aside class="panel left">
+    <dl id="position" title="Pen position in mm, measured from the origin. Z: 0 = fully up, larger = lower.">
+      <div><dt>X</dt><dd id="posX">–</dd></div>
+      <div><dt>Y</dt><dd id="posY">–</dd></div>
+      <div><dt>Z</dt><dd id="posZ">–</dd></div>
+    </dl>
+    <p id="homeHint" role="status">Before you switch the plotter on, push the carriage into the back left corner. Once connected, machine home and origin are set there automatically.</p>
     <section id="secJog">
       <h2>Jog</h2>
       <div class="jogwrap">
@@ -83,7 +89,7 @@
           <button data-jog="0,-1" title="Up"><svg class="ic"><use href="#i-arrow"/></svg></button>
           <button data-jog="1,-1" title="Up-right"><svg class="ic r45"><use href="#i-arrow"/></svg></button>
           <button data-jog="-1,0" title="Left"><svg class="ic r270"><use href="#i-arrow"/></svg></button>
-          <button id="btnGoZero" class="hub" title="Go to origin"><svg class="ic"><use href="#i-home"/></svg></button>
+          <button id="btnGoZero" class="hub" title="Go to the origin. As long as none is set, the same as “Machine home”."><svg class="ic"><use href="#i-home"/></svg></button>
           <button data-jog="1,0" title="Right"><svg class="ic r90"><use href="#i-arrow"/></svg></button>
           <button data-jog="-1,1" title="Down-left"><svg class="ic r225"><use href="#i-arrow"/></svg></button>
           <button data-jog="0,1" title="Down"><svg class="ic r180"><use href="#i-arrow"/></svg></button>
@@ -102,12 +108,12 @@
         <button id="btnZero" class="accent" title="Make the current pen position the top-left corner of the sheet (0/0)"><svg class="ic"><use href="#i-origin"/></svg>Set origin</button>
         <button id="btnUnlock" title="Clear alarm (origin is kept)"><svg class="ic"><use href="#i-unlock"/></svg>Unlock</button>
       </div>
-      <button id="btnMachineZero" class="wide quiet" title="Lift the pen and return to the power-on position. Your origin is kept."><svg class="ic"><use href="#i-machine"/></svg>Machine home</button>
+      <button id="btnMachineZero" class="wide quiet" title="Lift the pen and go to the back left corner where the plotter was switched on, keeping the edge distance. An origin you have set is kept; if there is none, this point becomes the origin."><svg class="ic"><use href="#i-machine"/></svg>Machine home</button>
       <p class="hint">Arrow keys jog · PgUp/PgDn pen up/down · Space pauses the plot</p>
     </section>
 
     <section id="secZ">
-      <h2>Pen height <span class="h-val">Z <b id="zNow">–</b> mm</span></h2>
+      <h2>Pen height</h2>
       <div class="row4">
         <button data-zjog="-0.5" title="Z up 0.5 mm"><svg class="ic sm"><use href="#i-up"/></svg>0.5</button>
         <button data-zjog="-0.1" title="Z up 0.1 mm"><svg class="ic sm"><use href="#i-up"/></svg>0.1</button>
@@ -160,7 +166,9 @@
         <label class="chk"><input type="checkbox" data-set="machine.limits_on"> Enforce limits</label>
         <label>Max X <span class="uf"><input type="number" data-set="machine.max_x" step="1" min="1"><i>mm</i></span></label>
         <label>Max Y <span class="uf"><input type="number" data-set="machine.max_y" step="1" min="1"><i>mm</i></span></label>
-        <p class="hint" title="Measured from the power-on position (corner). Jogging stops at the limit; plots and frames outside are not started. Default is the plotter firmware limit (420 × 297 mm); a smaller value is kept. Check with “Trace frame”: the pen must follow the outline in the preview.">From the power-on corner, dashed in the preview. ⓘ</p>
+        <label>Edge distance <span class="uf"><input type="number" data-set="machine.edge" step="0.5" min="0" max="50"><i>mm</i></span></label>
+        <p class="hint">“Machine home”, jogging and plots stay this far away from the frame at the back left corner.</p>
+        <p class="hint" title="The usable size, measured from machine home. Jogging stops at the limit; plots and frames outside are not started. If the plotter firmware allows less (its limit counts from the power-on corner, before the edge distance), that wins. Check with “Trace frame”: the pen must follow the outline in the preview.">Usable size from machine home, dashed in the preview. ⓘ</p>
       </div>
     </section>
   </aside>
@@ -304,9 +312,6 @@
 
 <footer class="statusbar">
   <span id="statePill" class="state off">Disconnected</span>
-  <span class="sb-pos">X <b id="posX">–</b></span>
-  <span class="sb-pos">Y <b id="posY">–</b></span>
-  <span class="sb-pos">Z <b id="posZ">–</b></span>
   <span id="sbOrigin" class="sb-note"></span>
   <span class="spacer"></span>
   <span id="sbJob" class="sb-note"></span>

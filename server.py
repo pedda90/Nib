@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import errno
+import faulthandler
 import getpass
 import hashlib
 import hmac
@@ -17,6 +18,7 @@ import mimetypes
 import os
 import re
 import secrets
+import signal
 import socket
 import socketserver
 import subprocess
@@ -83,6 +85,7 @@ DEFAULTS = {
         "invert_x": False, "invert_y": False, "swap_xy": False,
         "jog_feed": 11000,
         "limits_on": True, "max_x": 420.0, "max_y": 297.0,
+        "edge": 2.0,        # distance kept from the frame at the power-on corner, see edge_distance()
     },
     "paper": {"name": "A3 quer", "w": 420.0, "h": 297.0},
     "place": {"x": 10.0, "y": 10.0, "scale": 1.0, "rotate": 0},
@@ -118,6 +121,24 @@ def save_json(path, data):
     os.replace(tmp, path)
 
 
+def edge_distance(m):
+    """Distance (mm) kept from the frame at the power-on corner. The plotter has no limit switches:
+    the carriage is pushed against the frame before switching on, so 0/0 touches it."""
+    try:
+        return min(max(float(m.get("edge", 0)), 0.0), 50.0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def home_point(m, machine):
+    """Machine home in machine coordinates: the power-on corner plus the edge distance."""
+    e = edge_distance(m)
+    x, y = G.to_machine(e, e, m)
+    if machine.status()["fw_soft_limits"]:
+        x, y = max(x, 0.0), max(y, 0.0)      # the firmware counts from 0 upwards
+    return x, y
+
+
 def allowed_area(m, machine=None, wco_xy=None):
     """Allowed area in sheet coordinates (x0, y0, x1, y1), measured from the origin.
 
@@ -132,14 +153,15 @@ def allowed_area(m, machine=None, wco_xy=None):
         st = machine.status()
         wco = st.get("wco")
         if wco:
-            # the work area (setting) counts from machine home = power-on corner,
-            # in addition to the firmware limit – the smaller value wins.
-            # (the firmware limit of 297 mm is larger than the real Y travel -> carriage hits the end.)
+            # the work area (setting) is the usable size from machine home, which lies the edge
+            # distance away from the power-on corner. The firmware limit counts from that corner;
+            # the smaller value wins.
+            e = edge_distance(m)
             fx, fy = st.get("fw_max") or (None, None)
-            mx = min(ux, fx) if (st.get("fw_soft_limits") and fx) else ux
-            my = min(uy, fy) if (st.get("fw_soft_limits") and fy) else uy
+            mx = min(ux + e, fx) if (st.get("fw_soft_limits") and fx) else ux + e
+            my = min(uy + e, fy) if (st.get("fw_soft_limits") and fy) else uy + e
             wx, wy = (wco_xy if wco_xy is not None else wco[:2])
-            return -wx, -wy, mx - wx, my - wy
+            return e - wx, e - wy, mx - wx, my - wy
     return 0.0, 0.0, ux, uy
 
 
@@ -237,6 +259,7 @@ class App:
         self.settings = deep_merge(DEFAULTS, load_json(SETTINGS_FILE, {}))
         self.machine = Machine()
         self.machine.on_fw = self._fw_received
+        self.machine.on_ready = lambda: threading.Thread(target=self.set_home_origin, daemon=True).start()
         self.job: Job | None = None
         self.raw = None           # LoadResult
         self.gcode = None         # GcodeFile when a G-code file is loaded (then raw is None)
@@ -259,7 +282,9 @@ class App:
         """Take the work area from the plotter firmware ($130/$131)."""
         fx, fy = fw.get(130), fw.get(131)
         m = self.settings["machine"]
-        # only shrink: a smaller, self-measured work area is kept.
+        # only shrink: a smaller, self-measured work area is kept. The paper size (e.g. 420 x 297)
+        # stays as entered even if the edge distance takes the last millimetre: allowed_area()
+        # applies the firmware limit anyway.
         nx, ny = min(m["max_x"], fx), min(m["max_y"], fy)
         if (m["max_x"], m["max_y"]) != (nx, ny):
             m["max_x"], m["max_y"] = nx, ny
@@ -682,6 +707,27 @@ class App:
         if done != before:
             self.remember(done=done)
 
+    def origin_is_home(self):
+        x, y = home_point(self.settings["machine"], self.machine)
+        return math.hypot(self.machine.wco[0] - x, self.machine.wco[1] - y) < 0.02
+
+    def set_home_origin(self, timeout=10):
+        """After connecting: machine home becomes the origin, without moving anything.
+        An origin that is still in the plotter (only Nib was restarted) is kept."""
+        M = self.machine
+        end = time.time() + timeout
+        while not (M.wco_known and M.idle_and_empty()):
+            if time.time() > end or not M.connected:
+                return
+            time.sleep(0.05)
+        x, y = home_point(self.settings["machine"], M)
+        if not M.no_origin():
+            if self.origin_is_home():
+                M.zero_set = True
+            return
+        M.queue_lines([f"G92 X{M.mpos[0] - x:.3f} Y{M.mpos[1] - y:.3f}"], "origin")
+        M._log("info", "Origin set to machine home. If the sheet lies somewhere else, use “Set origin”.")
+
     # ---------------------------------------------------------- settings
     def save_settings(self):
         try:
@@ -745,7 +791,7 @@ class App:
                 "hash": self.doc["hash"], "opts": self.doc["opts"], "name": self.doc["name"],
                 "layer_ids": job.layer_ids, "layer": li, "path": pi,
                 "layer_name": job.layers[li]["name"] if li < len(job.layers) else "",
-                "place": job.place, "reverse": getattr(job, "reverse", False), "finished": finished, "time": time.strftime("%d.%m.%Y %H:%M"),
+                "place": job.place, "origin": self.machine.wco[:2], "reverse": getattr(job, "reverse", False), "finished": finished, "time": time.strftime("%d.%m.%Y %H:%M"),
             })
         except Exception:
             traceback.print_exc()
@@ -922,9 +968,11 @@ class App:
         }
 
     def view_info(self):
-        """What the progress page (view.html) shows – no paths, no settings."""
+        """What the page for phones and tablets (view.html) shows – no paths, no settings."""
         st, job = self.machine.status(), self.job
-        out = {"connected": st["connected"], "machine": st["state"], "file": self.file_name, "job": None}
+        out = {"connected": st["connected"], "machine": st["state"], "file": self.file_name, "job": None,
+               "pos": st["wpos"], "zero_set": st["zero_set"],
+               "no_origin": st["no_origin"]}
         if job is None:
             return out
         li = min(job.layer_idx, len(job.layers) - 1)
@@ -1163,7 +1211,8 @@ class Handler(BaseHTTPRequestHandler):
                     since = int((parse_qs(url.query).get("log") or ["0"])[0])
                 except ValueError:
                     since = 0
-                return self._json({"machine": APP.machine.status(), "job": APP.job_info(),
+                return self._json({"machine": APP.machine.status() | {"origin_home": APP.origin_is_home()},
+                                   "job": APP.job_info(),
                                    "area": allowed_area(APP.settings["machine"], APP.machine),
                                    "mset": APP.settings["machine"],
                                    "vmax": speed_limits(APP.machine.fw),
@@ -1392,13 +1441,25 @@ class Handler(BaseHTTPRequestHandler):
             # raise the pen (configured height if valid, otherwise all the way up)
             lift = (f"G90 G1 Z{mset['z_up']} F{int(mset['z_feed'])}" if M.z_check(mset["z_up"]) is None
                     else f"G90 G53 G1 Z0 F{int(mset['z_feed'])}")
-            if path == "/api/goto_zero":
+            for _ in range(40):              # just connected: the origin is reported within seconds
+                if M.wco_known or not M.connected:
+                    break
+                time.sleep(0.1)
+            # after switching on, the house and "Machine home" lead to the same point, which
+            # becomes the origin. During a plot's pen change the origin is never touched.
+            first = M.no_origin() and not changing
+            if path == "/api/goto_zero" and not first:
                 move = f"G1 X0 Y0 F{int(mset['feed_travel'])}"
             else:
-                # G53 = machine coordinates -> power-on position, the origin stays unchanged
-                move = f"G53 G1 X0 Y0 F{int(mset['feed_travel'])}"
-                M._log("info", "Moving to machine home (power-on position)")
+                # G53 = machine coordinates -> power-on corner, the origin stays unchanged
+                hx, hy = home_point(mset, M)
+                move = f"G53 G1 X{hx:g} Y{hy:g} F{int(mset['feed_travel'])}"
+                M._log("info", f"Moving to machine home ({edge_distance(mset):g} mm from the power-on corner)"
+                               + (" – it becomes the origin" if first else ""))
             M.queue_lines([lift, move], None)
+            if first:
+                M.queue_lines(["G4 P0.01"], None)            # wait until the move has finished
+                M.queue_lines(["G92 X0 Y0"], "origin")
             return {"ok": True}
         if path == "/api/unlock":
             if M.state.startswith("Alarm"):
@@ -1523,6 +1584,11 @@ def ask_password():
 
 
 def main():
+    # a crash inside a library (e.g. the serial port) otherwise ends Nib without any message
+    faulthandler.enable()
+    if hasattr(signal, "SIGUSR1"):
+        # "kill -USR1 <pid>" writes what every thread is doing into the log (for a hang)
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
     if "--set-password" in sys.argv:
         ask_password()
         return
@@ -1538,9 +1604,9 @@ def main():
                   "Set one with:  python server.py --set-password")
     srv = make_server(port, lan=lan)
     url = f"http://127.0.0.1:{port}/"
-    print(f"Nib running at {url}  (Ctrl+C to quit)")
+    print(f"{time.strftime('%d.%m.%Y %H:%M:%S')}  Nib running at {url}  (Ctrl+C to quit)")
     if lan:
-        print(f"In the network: http://{socket.gethostname()}:{port}/  (progress only: /view)")
+        print(f"In the network: http://{socket.gethostname()}:{port}/  (phones and tablets: /view)")
     if not no_browser:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     if "--keep-running" not in sys.argv and "--lan" not in sys.argv:

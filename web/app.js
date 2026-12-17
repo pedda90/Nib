@@ -90,6 +90,7 @@ document.addEventListener("input", (e) => {
 }, true);
 document.addEventListener("keydown", (e) => {
   const el = e.target;
+  if (e.key === "Enter" && el instanceof HTMLInputElement && "num" in el.dataset) { el.blur(); return; }   // done editing
   if (!(el instanceof HTMLInputElement) || !("num" in el.dataset) || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
   e.preventDefault();
   const step = parseFloat(el.getAttribute("step")) || 1;
@@ -1533,6 +1534,10 @@ async function startPlot(layerIds, startLayer, startPath, reverse) {
 }
 $("#btnStart").onclick = () => {
   const ids = enabledIds();
+  // the origin is set automatically after connecting: check that it is the one of the interrupted plot
+  const from = startSel && startSel.origin;
+  if (from && connected() && Math.hypot(st.wco[0] - from[0], st.wco[1] - from[1]) > 0.05
+    && !confirm("The origin is not where it was when this plot was interrupted.\n\nIf you continue, the rest may not line up with the lines already drawn. To fix it, jog to the old origin and press “Set origin”.\n\nContinue anyway?")) return;
   if (startSel) startPlot(ids, ids.indexOf(startSel.id), startSel.path, isReverse());
   else startPlot(ids, 0, null, isReverse());
 };
@@ -1559,7 +1564,7 @@ function renderResume() {
     order = r.layer_ids.map((id) => ({ id, on: true })).concat(ids.filter((id) => !r.layer_ids.includes(id)).map((id) => ({ id, on: false })));
     S.place = r.place; updatePlaceInputs();
     S.job.reverse = !!r.reverse; $("#chkReverse").checked = S.job.reverse; saveSettings({ job: { reverse: S.job.reverse }, place: S.place });
-    startSel = { id: r.layer_ids[r.layer], path: r.path };
+    startSel = { id: r.layer_ids[r.layer], path: r.path, origin: r.origin };
     renderLayers(); scheduleDraw();
     logLocal("info", "Resume point set (marked in the preview). Plotted lines are solid, the rest is faded – press Plot to continue.");
   };
@@ -1876,7 +1881,7 @@ async function poll() {
     const key = job ? `${job.state}|${job.layer}|${Math.floor(job.path / 50)}` : "";
     if (key !== lastJobKey) { lastJobKey = key; renderLayers(); }
     if (prevActive && !jobActive() && job && job.state === "aborted" && doc) {
-      resumeInfo = { layer_ids: job.layer_ids, layer: job.resume[0], path: job.resume[1], place: S.place, reverse: job.reverse,
+      resumeInfo = { layer_ids: job.layer_ids, layer: job.resume[0], path: job.resume[1], place: S.place, origin: st && st.wco.slice(0, 2), reverse: job.reverse,
         layer_name: job.layers[job.resume[0]] ? job.layers[job.resume[0]].name : "", time: "just now" };
       renderResume();
     }
@@ -1886,6 +1891,8 @@ async function poll() {
   }
   setTimeout(poll, 300);
 }
+const HOME_HINT = "Before you switch the plotter on, push the carriage into the back left corner. Once connected, machine home and origin are set there automatically.";
+const HOME_HINT_ON = "Was the carriage in the back left corner when you switched the plotter on? Then press the house: the pen moves a little away from the frame, and that point becomes the origin. If not, switch it off, push the carriage there and switch it on again.";
 function renderStatus() {
   const pill = $("#statePill");
   const s = st && st.connected ? st.state : "Disconnected";
@@ -1897,9 +1904,11 @@ function renderStatus() {
   $("#posX").textContent = on ? st.wpos[0].toFixed(2) : "–";
   $("#posY").textContent = on ? st.wpos[1].toFixed(2) : "–";
   $("#posZ").textContent = on ? st.wpos[2].toFixed(2) : "–";
-  $("#zNow").textContent = on ? st.wpos[2].toFixed(2) : "–";
+  const hint = !on ? HOME_HINT : st.no_origin && !jobActive() ? HOME_HINT_ON : "";
+  $("#homeHint").hidden = !hint;
+  if (hint && $("#homeHint").textContent !== hint) $("#homeHint").textContent = hint;
   const so = $("#sbOrigin");
-  so.textContent = !on ? "" : st.zero_set ? "Origin set" : "Origin not set";
+  so.textContent = !on ? "" : !st.zero_set ? (st.no_origin ? "Origin not set" : "Origin kept from before") : st.origin_home ? "Origin: machine home" : "Origin set";
   so.classList.toggle("warn", !!(on && !st.zero_set));
   $("#btnZasUp").disabled = $("#btnZasDown").disabled = !on || jobActive();
   $("#btnConnect").textContent = on ? "Disconnect" : "Connect";
